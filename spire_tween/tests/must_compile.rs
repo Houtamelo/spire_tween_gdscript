@@ -19,6 +19,8 @@ fn rich_text_label_api(mut label: Gd<SpireRichTextLabel>) {
         label
             .bind_mut()
             .do_offset_chars(Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear), 0, -1, false);
+    let tween = label.do_offset_chars(Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear), 0, -1, false);
+    let _: Gd<SpireCharTween> = SpireCharTween::from(tween, Vector2::ZERO.to_variant());
     let _: Vector2 = SpireRichTextLabel::get_char_offset(label.clone(), 0);
 }
 

@@ -33,6 +33,115 @@ func _delay_curve(from: float, to: float) -> Curve:
 	curve.add_point(Vector2(1, to), to - from, 0)
 	return curve
 
+func _value_near(actual: Variant, expected: Variant) -> void:
+	if expected is Vector2: _v2(actual, expected)
+	elif expected is Vector3: _v3(actual, expected)
+	elif expected is Color: assert_true(actual.is_equal_approx(expected))
+	else: _near(actual, expected)
+
+func test_character_from_channels() -> bool:
+	var n := _label("AB")
+	var curve := _delay_curve(0, 0)
+	var cases := [
+		[n.do_offset_chars(Vector2(10, 10), 1, curve), "get_char_offset", Vector2i(2, 2), Vector2(6, 6), Vector2(10, 10)],
+		[n.do_scale_chars(Vector2(5, 5), 1, curve), "get_char_scale", Vector2(3, 3), Vector2(4, 4), Vector2(5, 5)],
+		[n.do_color_chars(Color.BLUE, 1, curve), "get_char_color", "red", Color(0.5, 0, 0.5, 1), Color.BLUE],
+		[n.do_fade_chars(0, 1, curve), "get_char_alpha", 0.4, 0.2, 0.0],
+		[n.do_rotate_chars(Vector3.ONE, 1, curve), "get_char_rotation", Vector3.ONE * 0.2, Vector3.ONE * 0.6, Vector3.ONE],
+	]
+	for row in cases:
+		n.reset()
+		var tween: SpireCharTween = row[0]
+		var before: Variant = n.call(row[1], 0)
+		assert_eq(tween.from(row[2]), tween)
+		_value_near(n.call(row[1], 0), before)
+		_manual(tween).custom_step(0.5)
+		for index in 2: _value_near(n.call(row[1], index), row[3])
+		tween.force_complete()
+		for index in 2: _value_near(n.call(row[1], index), row[4])
+	var impulses := [
+		[n.do_punch_chars_offset(Vector2.ONE, 1, curve, 0, -1, 4, 1, false), "get_char_offset", Vector2(2, 2)],
+		[n.do_punch_chars_scale(Vector2.ONE, 1, curve, 0, -1, 4, 1, false), "get_char_scale", Vector2(2, 2)],
+		[n.do_punch_chars_rotation(Vector3.ONE, 1, curve, 0, -1, 4, 1, false), "get_char_rotation", Vector3.ONE * 0.2],
+		[n.do_shake_chars_offset(Vector2.ONE, 1, curve, 0, -1, 4, 0, false, Spire.SHAKE_RANDOMNESS_MODE_FULL, false), "get_char_offset", Vector2(2, 2)],
+		[n.do_shake_chars_scale(Vector2.ONE, 1, curve, 0, -1, 4, 0, false, Spire.SHAKE_RANDOMNESS_MODE_FULL, false), "get_char_scale", Vector2(2, 2)],
+		[n.do_shake_chars_rotation(Vector3.ONE, 1, curve, 0, -1, 4, 0, false, Spire.SHAKE_RANDOMNESS_MODE_FULL, false), "get_char_rotation", Vector3.ONE * 0.2],
+	]
+	for row in impulses:
+		n.reset()
+		var tween: SpireCharTween = row[0]
+		_manual(tween.from(row[2])).custom_step(0.173)
+		assert_true(n.call(row[1], 0) != row[2])
+		n.refresh()
+		tween.force_complete()
+		for index in 2: _value_near(n.call(row[1], index), row[2])
+	n.free()
+	return true
+
+func test_character_from_lifecycle() -> bool:
+	var n := _label("AB")
+	var sprite := Node2D.new()
+	add_child(sprite)
+	var tween := _manual(n.do_offset_chars(Vector2(10, 10), 1, Spire.EASE_LINEAR).from(Vector2(2, 2))).set_delay(0.25)
+	var property := DoNode2D.position(sprite, Vector2(10, 10), 1).from(Vector2(2, 2)).set_delay(0.25).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(Spire.EASE_LINEAR)
+	tween.custom_step(0.5)
+	property.custom_step(0.5)
+	_v2(n.get_char_offset(0), sprite.position)
+	_v2(n.get_char_offset(1), Vector2.ZERO)
+	tween.from(Vector2(4, 4))
+	property.from(Vector2(4, 4))
+	tween.custom_step(0.25)
+	property.custom_step(0.25)
+	_v2(n.get_char_offset(0), sprite.position)
+	tween.force_complete()
+	n.reset()
+	tween.set_loops(2, Spire.LOOP_MODE_YOYO).play()
+	tween.force_complete()
+	for index in 2: _v2(n.get_char_offset(index), Vector2(4, 4))
+	tween.play()
+	n.refresh()
+	tween.custom_step(0.75)
+	_v2(n.get_char_offset(0), Vector2(7, 7))
+	tween.pause()
+	tween.from(Vector2(6, 6))
+	assert_true(tween.is_paused())
+	_v2(n.get_char_offset(0), Vector2(7, 7))
+	tween.play()
+	tween.force_complete()
+	for index in 2: _v2(n.get_char_offset(index), Vector2(6, 6))
+	n.free()
+	sprite.free()
+	return true
+
+func test_character_from_rejections() -> bool:
+	var n := _label("A")
+	var cases := [
+		[n.do_offset_chars(Vector2(10, 10), 1), "get_char_offset", Vector2(2, 2), Vector2(6, 6)],
+		[n.do_scale_chars(Vector2(10, 10), 1), "get_char_scale", Vector2(2, 2), Vector2(6, 6)],
+		[n.do_color_chars(Color.BLUE, 1), "get_char_color", Color.RED, Color(0.5, 0, 0.5, 1)],
+		[n.do_fade_chars(0, 1), "get_char_alpha", 1, 0.5],
+		[n.do_rotate_chars(Vector3.ONE, 1), "get_char_rotation", Vector3.ONE * 0.2, Vector3.ONE * 0.6],
+	]
+	for row in cases:
+		n.reset()
+		var tween: SpireCharTween = row[0]
+		tween.from(row[2])
+		for invalid in [null, Callable(), Resource.new()]: assert_eq(tween.from(invalid), tween)
+		_manual(tween).custom_step(0.5)
+		_value_near(n.call(row[1], 0), row[3])
+	# Blendable constructors ignore explicit starts, matching relative property tweens.
+	n.reset()
+	var relative := _manual(n.do_offset_chars(Vector2(8, 8), 1, Spire.EASE_LINEAR, 0, 0, true).from(Vector2(100, 100)))
+	relative.custom_step(0.5)
+	_v2(n.get_char_offset(0), Vector2(4, 4))
+	n.reset()
+	var normalized := _manual(n.do_fade_chars(0, 1).from(2.0))
+	normalized.custom_step(0.5)
+	_near(n.get_char_alpha(0), 0.5)
+	n.free()
+	assert_true(not normalized.custom_step(0.1))
+	return true
+
 func test_character_constructor_defaults_and_names() -> bool:
 	var n := _label("ABC")
 	var constructors := [

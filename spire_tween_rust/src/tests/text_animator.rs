@@ -34,6 +34,21 @@ fn near(a: f64, b: f64) {
 }
 fn v2(a: Vector2, b: Vector2) { near(a.distance_to(b) as f64, 0.0); }
 fn v3(a: Vector3, b: Vector3) { near(a.distance_to(b) as f64, 0.0); }
+fn value_near(actual: Variant, expected: &Variant) {
+    match expected.get_type() {
+        VariantType::VECTOR2 => v2(actual.to(), expected.to()),
+        VariantType::VECTOR3 => v3(actual.to(), expected.to()),
+        VariantType::FLOAT => near(actual.to(), expected.to()),
+        VariantType::COLOR => {
+            let a: Color = actual.to();
+            let b: Color = expected.to();
+            for (a, b) in [(a.r, b.r), (a.g, b.g), (a.b, b.b), (a.a, b.a)] {
+                near(a as f64, b as f64);
+            }
+        }
+        _ => panic!("unexpected character value type"),
+    }
+}
 fn label(parent: &mut Node2D, text: &str, bbcode: bool) -> Gd<SpireRichTextLabel> {
     let mut n = SpireRichTextLabel::new_alloc();
     n.set_use_bbcode(bbcode);
@@ -46,6 +61,261 @@ fn label(parent: &mut Node2D, text: &str, bbcode: bool) -> Gd<SpireRichTextLabel
 }
 
 impl MiscTests {
+    pub(super) fn test_characters_from_channels(&mut self) -> PinnedTestTask {
+        let mut n = label(&mut self.base_mut(), "AB", false);
+        let delays = EaseKind::Callable(Callable::from_fn("simultaneous", |_| 0.0.to_variant()));
+        let cases = [
+            (
+                n.do_offset_chars(Vector2::splat(10.0), 1.0, delays.clone(), 0, -1, false),
+                "get_char_offset",
+                Vector2::splat(2.0).to_variant(),
+                Vector2::splat(6.0).to_variant(),
+                Vector2::splat(10.0).to_variant(),
+            ),
+            (
+                n.do_scale_chars(Vector2::splat(5.0), 1.0, delays.clone(), 0, -1, false),
+                "get_char_scale",
+                Vector2::splat(3.0).to_variant(),
+                Vector2::splat(4.0).to_variant(),
+                Vector2::splat(5.0).to_variant(),
+            ),
+            (
+                n.do_color_chars(Color::BLUE, 1.0, delays.clone(), 0, -1, false),
+                "get_char_color",
+                Color::RED.to_variant(),
+                Color::from_rgba(0.5, 0.0, 0.5, 1.0).to_variant(),
+                Color::BLUE.to_variant(),
+            ),
+            (
+                n.do_fade_chars(0.0, 1.0, delays.clone(), 0, -1, false),
+                "get_char_alpha",
+                0.4_f64.to_variant(),
+                0.2_f64.to_variant(),
+                0.0_f64.to_variant(),
+            ),
+            (
+                n.do_rotate_chars(Vector3::splat(1.0), 1.0, delays.clone(), 0, -1, RotateMode::Fast, false),
+                "get_char_rotation",
+                Vector3::splat(0.2).to_variant(),
+                Vector3::splat(0.6).to_variant(),
+                Vector3::ONE.to_variant(),
+            ),
+        ];
+        for (handle, getter, from, half, end) in cases {
+            SpireRichTextLabel::reset(n.clone());
+            let before = n.call(getter, &[0_i64.to_variant()]);
+            assert_eq!(SpireCharTween::from(handle.clone(), from), handle);
+            value_near(n.call(getter, &[0_i64.to_variant()]), &before);
+            let mut t = manual(handle);
+            step(&t, 0.5);
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &half);
+            }
+            t.force_complete();
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &end);
+            }
+        }
+        let impulses = [
+            (
+                n.do_punch_chars_offset(Vector2::ONE, 1.0, delays.clone(), 0, -1, 4, 1.0, false),
+                "get_char_offset",
+                Vector2::splat(2.0).to_variant(),
+            ),
+            (
+                n.do_punch_chars_scale(Vector2::ONE, 1.0, delays.clone(), 0, -1, 4, 1.0, false),
+                "get_char_scale",
+                Vector2::splat(2.0).to_variant(),
+            ),
+            (
+                n.do_punch_chars_rotation(Vector3::ONE, 1.0, delays.clone(), 0, -1, 4, 1.0, false),
+                "get_char_rotation",
+                Vector3::splat(0.2).to_variant(),
+            ),
+            (
+                n.do_shake_chars_offset(
+                    Vector2::ONE,
+                    1.0,
+                    delays.clone(),
+                    0,
+                    -1,
+                    4,
+                    0.0,
+                    false,
+                    ShakeRandomnessMode::Full,
+                    false,
+                ),
+                "get_char_offset",
+                Vector2::splat(2.0).to_variant(),
+            ),
+            (
+                n.do_shake_chars_scale(
+                    Vector2::ONE,
+                    1.0,
+                    delays.clone(),
+                    0,
+                    -1,
+                    4,
+                    0.0,
+                    false,
+                    ShakeRandomnessMode::Full,
+                    false,
+                ),
+                "get_char_scale",
+                Vector2::splat(2.0).to_variant(),
+            ),
+            (
+                n.do_shake_chars_rotation(
+                    Vector3::ONE,
+                    1.0,
+                    delays,
+                    0,
+                    -1,
+                    4,
+                    0.0,
+                    false,
+                    ShakeRandomnessMode::Full,
+                    false,
+                ),
+                "get_char_rotation",
+                Vector3::splat(0.2).to_variant(),
+            ),
+        ];
+        for (handle, getter, from) in impulses {
+            SpireRichTextLabel::reset(n.clone());
+            SpireCharTween::from(handle.clone(), from.clone());
+            let mut t = manual(handle);
+            step(&t, 0.173);
+            assert_ne!(n.call(getter, &[0_i64.to_variant()]), from);
+            // Explicit baselines survive rebuilding just like basic tween starts.
+            SpireRichTextLabel::refresh(n.clone());
+            t.force_complete();
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &from);
+            }
+        }
+        n.free();
+        Box::pin(async {})
+    }
+
+    pub(super) fn test_characters_from_lifecycle(&mut self) -> PinnedTestTask {
+        let mut n = label(&mut self.base_mut(), "AB", false);
+        let sprite = Node2D::new_alloc();
+        self.base_mut().add_child(&sprite);
+        let handle = n.do_offset_chars(Vector2::splat(10.0), 1.0, EaseKind::Basic(Ease::Linear), 0, -1, false);
+        SpireCharTween::from(handle.clone(), Vector2::splat(2.0).to_variant());
+        let mut t = manual(handle.clone());
+        t.set_delay(0.25);
+        let mut property = TweenPtr::new(
+            sprite
+                .do_position(Vector2::splat(10.0), 1.0)
+                .begin_from(Vector2::splat(2.0))
+                .with_delay(0.25)
+                .with_process_mode(ProcessMode::Manual)
+                .with_ease(EaseKind::Basic(Ease::Linear)),
+        );
+        step(&t, 0.5);
+        let _ = property.custom_step(0.5, false);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), sprite.get_position());
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::ZERO);
+        // A later from() replaces captured starts at the existing playback position.
+        SpireCharTween::from(handle.clone(), Vector2::splat(4.0).to_variant());
+        property.set_begin_value(Vector2::splat(4.0));
+        step(&t, 0.25);
+        let _ = property.custom_step(0.25, false);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), sprite.get_position());
+        t.force_complete();
+        SpireRichTextLabel::reset(n.clone());
+        t.set_loops(2, LoopMode::Yoyo);
+        t.play();
+        t.force_complete();
+        for index in 0..2 {
+            v2(SpireRichTextLabel::get_char_offset(n.clone(), index), Vector2::splat(4.0));
+        }
+        t.play();
+        SpireRichTextLabel::refresh(n.clone());
+        step(&t, 0.75);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::splat(7.0));
+        t.pause();
+        SpireCharTween::from(handle, Vector2::splat(6.0).to_variant());
+        assert!(t.is_paused());
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::splat(7.0));
+        t.play();
+        t.force_complete();
+        for index in 0..2 {
+            v2(SpireRichTextLabel::get_char_offset(n.clone(), index), Vector2::splat(6.0));
+        }
+        n.free();
+        sprite.free();
+        Box::pin(async {})
+    }
+
+    pub(super) fn test_characters_from_rejections(&mut self) -> PinnedTestTask {
+        let mut n = label(&mut self.base_mut(), "A", false);
+        let cases = [
+            (
+                n.do_offset_chars(Vector2::splat(10.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false),
+                "get_char_offset",
+                Vector2::splat(2.0).to_variant(),
+                Vector2::splat(6.0).to_variant(),
+            ),
+            (
+                n.do_scale_chars(Vector2::splat(10.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false),
+                "get_char_scale",
+                Vector2::splat(2.0).to_variant(),
+                Vector2::splat(6.0).to_variant(),
+            ),
+            (
+                n.do_color_chars(Color::BLUE, 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false),
+                "get_char_color",
+                Color::RED.to_variant(),
+                Color::from_rgba(0.5, 0.0, 0.5, 1.0).to_variant(),
+            ),
+            (
+                n.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false),
+                "get_char_alpha",
+                1_i64.to_variant(),
+                0.5_f64.to_variant(),
+            ),
+            (
+                n.do_rotate_chars(Vector3::ONE, 1.0, EaseKind::Basic(Ease::Linear), 0, 0, RotateMode::Fast, false),
+                "get_char_rotation",
+                Vector3::splat(0.2).to_variant(),
+                Vector3::splat(0.6).to_variant(),
+            ),
+        ];
+        for (handle, getter, from, half) in cases {
+            SpireRichTextLabel::reset(n.clone());
+            SpireCharTween::from(handle.clone(), from);
+            for invalid in [
+                Variant::nil(),
+                Callable::invalid().to_variant(),
+                Resource::new_gd().to_variant(),
+            ] {
+                assert_eq!(SpireCharTween::from(handle.clone(), invalid), handle);
+            }
+            let t = manual(handle);
+            step(&t, 0.5);
+            value_near(n.call(getter, &[0_i64.to_variant()]), &half);
+        }
+        SpireRichTextLabel::reset(n.clone());
+        let handle = n.do_offset_chars(Vector2::splat(8.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, true);
+        SpireCharTween::from(handle.clone(), Vector2::splat(100.0).to_variant());
+        let t = manual(handle);
+        step(&t, 0.5);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::splat(4.0));
+        // Inputs normalize through the same channel policy as direct character setters.
+        SpireRichTextLabel::reset(n.clone());
+        let handle = n.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false);
+        SpireCharTween::from(handle.clone(), 2.0_f64.to_variant());
+        let t = manual(handle);
+        step(&t, 0.5);
+        near(SpireRichTextLabel::get_char_alpha(n.clone(), 0), 0.5);
+        n.free();
+        assert!(matches!(t.custom_step(0.1, false), TweenStepResult::Stepped(AdvanceTimeResult::ShouldDespawn)));
+        Box::pin(async {})
+    }
+
     pub(super) fn test_characters_registered_api(&mut self) -> PinnedTestTask {
         use godot::meta::GodotImmutable;
 

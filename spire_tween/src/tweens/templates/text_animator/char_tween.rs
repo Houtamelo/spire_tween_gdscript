@@ -17,6 +17,7 @@ pub struct CharTweenData {
     character_duration: f64,
     ease: EaseKind,
     blendable: bool,
+    explicit_initial: Option<Initial>,
     characters: Vec<CharacterPlayback>,
 }
 
@@ -76,13 +77,19 @@ impl CharacterPlayback {
         self.generated = false;
     }
 
-    fn apply(&mut self, renderer: &mut SpireCharRenderer, effect: Effect, blendable: bool) {
+    fn apply(
+        &mut self,
+        renderer: &mut SpireCharRenderer,
+        effect: Effect,
+        blendable: bool,
+        explicit_initial: Option<Initial>,
+    ) {
         let Some(p) = self.sample.take() else { return };
         if !renderer.is_valid_char(self.index) {
             return;
         }
         if effect.impulse_channel().is_some() && self.epoch != renderer.epoch {
-            self.initial = None;
+            self.initial = explicit_initial;
             self.previous = Vector3::ZERO;
             self.generated = false;
             self.epoch = renderer.epoch;
@@ -312,6 +319,7 @@ impl CharTweenData {
             character_duration: duration,
             ease: EaseKind::default(),
             blendable,
+            explicit_initial: None,
             characters,
         })
     }
@@ -338,6 +346,42 @@ impl SpireTween<CharTweenData> {
     pub fn with_ease(mut self, ease: EaseKind) -> Self {
         self.set_ease(ease);
         self
+    }
+    /// Override the starting value for every character without writing or restarting.
+    /// Blendable tweens ignore this setting, like relative property tweens.
+    /// A mismatched Variant warns and preserves the previous starting value.
+    pub fn set_begin_value(&mut self, value: Variant) {
+        if self.t.blendable {
+            godot_warn!("[spire characters] Starting value (set by `from(value)`) is ignored in blendable tweens.");
+            return;
+        }
+        let initial = match self.t.effect {
+            Effect::Color(..) => value.try_to_relaxed::<Color>().map(|v| Initial::Color(clean_color(v))),
+            Effect::Fade(..) => value
+                .try_to_relaxed::<f64>()
+                .map(|v| Initial::Alpha(unit(v, 1.0, "alpha"))),
+            Effect::Offset(..) | Effect::Scale(..) => value
+                .try_to_relaxed::<Vector2>()
+                .map(|v| Initial::Vector2(clean_vec2(v, false))),
+            Effect::Rotation(..) | Effect::Punch(Channel::Rotation, _) | Effect::Shake3(_) => value
+                .try_to_relaxed::<Vector3>()
+                .map(|v| Initial::Vector3(clean_vec3(v, false))),
+            Effect::Punch(..) | Effect::Shake2(..) => value.try_to_relaxed::<Vector2>().map(|v| {
+                let v = clean_vec2(v, false);
+                Initial::Vector3(Vector3::new(v.x, v.y, 0.0))
+            }),
+        };
+        let initial = match initial {
+            Ok(initial) => initial,
+            Err(error) => {
+                godot_warn!("[spire characters] Invalid `from(value)`: {error}");
+                return;
+            }
+        };
+        self.t.explicit_initial = Some(initial);
+        for character in &mut self.t.characters {
+            character.initial = Some(initial);
+        }
     }
     pub fn get_owner(&self) -> &Gd<SpireRichTextLabel> { &self.t.target }
 }
@@ -385,7 +429,7 @@ impl SpireTweener for SpireTween<CharTweenData> {
                     continue;
                 }
                 character.finished = true;
-                character.apply(&mut renderer, self.t.effect, self.t.blendable);
+                character.apply(&mut renderer, self.t.effect, self.t.blendable, self.t.explicit_initial);
             }
         }
         self.t.target.queue_redraw();
@@ -450,7 +494,7 @@ impl SpireTweener for SpireTween<CharTweenData> {
         {
             let mut renderer = renderer.bind_mut();
             for character in &mut self.t.characters {
-                character.apply(&mut renderer, self.t.effect, self.t.blendable);
+                character.apply(&mut renderer, self.t.effect, self.t.blendable, self.t.explicit_initial);
             }
         }
         self.t.target.queue_redraw();
@@ -484,6 +528,22 @@ define_base_gd_methods! { SpireCharTween, SpireTween<CharTweenData>, CharTweenDa
 
 #[godot_api(secondary)]
 impl SpireCharTween {
+    /// Override the starting value for every selected character. Like property
+    /// tween [method SpireProperty.from], this replaces first-update capture;
+    /// it does not write immediately or restart the tween. The value persists
+    /// through loops, replay, and text refresh. Later calls replace the start
+    /// value at the current playback position, including for delayed characters.
+    /// Use Vector2 for offset/scale, Vector3 for rotation, Color for color, and
+    /// a number for fade. Punch/shake use their channel's vector type.
+    /// Godot-compatible conversions are accepted. Inputs normalize like character
+    /// setters. Mismatched types warn and preserve the previous start. Blendable tweens warn and ignore this setting,
+    /// like relative property tweens. Returns this same handle for chaining.
+    #[func(gd_self)]
+    pub fn from(this: Gd<Self>, value: Variant) -> Gd<Self> {
+        this.bind().to_mut().set_begin_value(value);
+        this
+    }
+
     /// Seconds per animation leg for each character, excluding its start delay.
     #[func]
     pub fn get_character_duration(&self) -> f64 { self.to_ref().get_character_duration() }

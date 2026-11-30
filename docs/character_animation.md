@@ -236,8 +236,30 @@ forwards to those functions and requires every argument explicitly.
 | `do_scale_chars` | `Vector2` | Per-axis scale multipliers; negative values mirror. |
 
 Starting values are captured when each character's delay elapses and retained
-for replay. Before
-the first draw, color reads use the theme default. **Wait for the label's first
+for replay. Call `from(value)` on the returned `SpireCharTween` to override that
+capture for every selected character, as with property tweens:
+
+```gdscript
+label.do_offset_chars(Vector2.ZERO, 0.4).from(Vector2(0, -20))
+label.do_fade_chars(1.0, 0.4).from(0.0)
+```
+
+`from()` returns the same handle and does not write immediately, restart time,
+or change the playing/paused/stopped state. The explicit start survives loops,
+replay and text refresh. Calling it again replaces the start at the current
+playback position, including for characters whose delay has not elapsed.
+
+Its Variant must match the channel: `Vector2` for offset/scale, `Vector3` for
+rotation, `Color` for color, or a number for fade. Absolute punch/shake use the
+same vector type as their channel and restore the explicit baseline on completion.
+Godot-compatible conversions are accepted, including integer vectors and color
+strings. Inputs normalize like character setters. Incompatible types warn and
+preserve the previous start. Blendable tweens warn and ignore `from()`, like relative property
+tweens; punch/shake default to blendable, so select `blendable=false` to supply
+an explicit baseline. Rust can call `SpireCharTween::from(handle, variant)` or
+`set_begin_value(variant)` on the native character tween.
+
+Before the first draw, color reads use the theme default. **Wait for the label's first
 draw before starting color/fade tweens which must capture BBCode or other effect
 colors.** Other channels do not require waiting. The baseline is the color passed
 to our effect by Godot, including preceding effects, rather than an immutable
