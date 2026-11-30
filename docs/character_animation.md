@@ -32,28 +32,34 @@ func animate() -> void:
         label.set_char_offset(index, Vector2(0, -20))
     # Use a custom graph, or the built-in linear delay curve.
     var delays: Variant = start_delays if start_delays != null else Spire.EASE_LINEAR
-    var tween := label.offset_chars(0, -1, Vector2.ZERO, 0.4, delays)
+    var tween := label.do_offset_chars(Vector2.ZERO, 0.4, delays)
     tween.set_ease(Spire.EASE_OUT_CUBIC)
 
     # Angles are radians. X/Y tilts use orthographic projection.
-    label.rotate_char(0, Vector3(0, PI / 3, 0), 0.5)
+    label.do_rotate_chars(Vector3(0, PI / 3, 0), 0.5, Spire.EASE_DEFAULT, 0, 0)
 ```
 
 ```rust
 use godot::prelude::*;
 use spire_tween::prelude::*;
 
-// label: Gd<SpireRichTextLabel>
-label
-    .do_offset_chars(0, -1, Vector2::new(0.0, -20.0), 0.4, EaseKind::Basic(Ease::Linear))
-    .with_ease(EaseKind::Basic(Ease::OutCubic))
-    .register();
+// label: mut Gd<SpireRichTextLabel>
+let tween = label.do_offset_chars(
+    Vector2::new(0.0, -20.0), 0.4, EaseKind::Basic(Ease::Linear), 0, -1, false,
+);
+SpireCharTween::set_ease(tween, Ease::OutCubic);
 ```
 
-Native constructors return unregistered `SpireTween<CharTweenData>` builders.
-GDScript constructors register and return `SpireCharTween`. Native state
+Both APIs register immediately and return the same `SpireCharTween` handle
+(`Gd<SpireCharTween>` in Rust). Rust callers supply all arguments and use a
+mutable label or `Gd` handle; `label.bind_mut().do_offset_chars(...)` is also
+supported, including delay callbacks that re-enter the label. Native state
 accessors are associated functions, for example
 `SpireRichTextLabel::get_char_offset(label.clone(), 0)`.
+
+For native sequence composition or builder-style configuration, recover the
+registered pointer with `tween_from_gd_handle(tween.upcast())`, match
+`AnyTween::Char`, and use `sequence.append_ptr(pointer)`.
 
 ## Range timing
 
@@ -68,8 +74,9 @@ Samples must be finite and non-negative. `EaseKind` accepts a built-in `Ease`,
 a scalar Godot `Curve`, a `Callable`, or a Rust `EasingFunction`. Blueprint
 start delays default to Linear, giving `f(x) = x`; pass
 `EaseKind::Basic(Ease::Linear)` explicitly in Rust or `Spire.EASE_LINEAR` in
-GDScript for the same behavior. `EaseKind::default()` follows the global default
-easing. A flat custom graph at zero starts all characters together. A
+GDScript for the same behavior. Code constructors default to `Spire.EASE_DEFAULT`,
+following the global default easing at construction, as does `EaseKind::default()`.
+A flat custom graph at zero starts all characters together. A
 single-character selection samples at `x = 0`.
 
 For example, `duration = 1` second and `f(x) = x` gives each character a one-second
@@ -184,48 +191,49 @@ index reappears before completion, writes resume. Invalid constructor indices
 also produce ordinary playing tweens whose missing-target writes do nothing.
 Indices are never clamped or redirected to another character.
 
-Punch/shake discard their previous contribution bookkeeping after a reset so
-they cannot subtract an offset which the reset has already removed. Their clocks
-continue. A new shake path is generated when that effect next samples rebuilt
+Blendable tweens discard their previous contribution bookkeeping after a reset
+so they cannot subtract a change which the reset has already removed. Punch/shake
+also recapture their starting state. Their clocks continue. A new shake path is generated when that effect next samples rebuilt
 state.
 
 ## Constructors
 
-Rust names have a `do_` prefix; GDScript names omit it. Single-character
-constructors begin with `index: i64` / `int`. Range constructors begin with
-inclusive `first, last` indices; `last = -1` selects through the text end at
-construction. Basic constructors then take `to, duration`.
-
-Range names are `offset_chars`, `scale_chars`, `color_chars`, `fade_chars`,
-`rotate_chars`, `punch_chars_offset`, `punch_chars_rotation`, `punch_chars_scale`,
-`shake_chars_offset`, `shake_chars_rotation`, and `shake_chars_scale`.
-
-In GDScript, pass `delay_curve` after the required effect
-arguments, before optional rotation/punch/shake settings. For example:
+Rust and GDScript use the same `do_` names and parameter order. Only range
+constructors exist: use equal `start_index` and `end_index` values for one
+character. All constructors begin with the target or strength and `duration`,
+then `delay_curve, start_index, end_index`, followed by effect settings.
+GDScript requires only the first two arguments:
 
 ```gdscript
-label.rotate_chars(0, -1, Vector3(0, 0, TAU), 0.5, Spire.EASE_LINEAR,
+label.do_offset_chars(Vector2(0, -12), 0.5)
+label.do_rotate_chars(Vector3(0, 0, TAU), 0.5, Spire.EASE_LINEAR, 0, -1,
     Spire.ROTATE_MODE_FAST_BEYOND_360)
-label.punch_chars_offset(0, -1, Vector2(0, -12), 0.5, Spire.EASE_OUT_QUAD)
-label.shake_chars_scale(0, -1, 0.5, Vector2(0.2, 0.2), Spire.EASE_LINEAR)
+label.do_punch_chars_offset(Vector2(0, -12), 0.5, Spire.EASE_OUT_QUAD)
+label.do_shake_chars_scale(Vector2(0.2, 0.2), 0.5, Spire.EASE_LINEAR)
 ```
 
 Use an Ease constant, a `Curve` resource, or a `Callable` taking normalized
-character position and returning a delay factor for this argument. It is currently
-required in GDScript; the [binding-default limitation](reports/EASE_KIND_DEFAULT_ARGUMENTS.md)
-prevents automatic argument omission for this union type.
+character position and returning a delay factor. Rust also accepts custom
+`EasingFunction` implementations through `EaseKind::Custom`.
 
-Rust range constructors take `delay_curve: EaseKind` as their final
-argument, after the explicit effect settings. Single-character constructors use
-the same Char runtime with a selection containing one index.
+| Shared GDScript defaults | Value |
+|---|---|
+| `delay_curve` | `Spire.EASE_DEFAULT` |
+| `start_index` | `0` |
+| `end_index` | `-1`, through the text end at construction |
+| `blendable` (last parameter) | `false` for basic tweens; `true` for punch/shake |
 
-| Rust constructor | Target | Meaning |
+The shared implementation is exposed as `SpireRichTextLabel::tween_*` associated
+functions in Rust and renamed to `do_*` in Godot. The Rust extension trait
+forwards to those functions and requires every argument explicitly.
+
+| Constructor in both languages | Target | Meaning |
 |---|---|---|
-| `do_fade_char` | `f64` / `float` | Alpha target in 0..1; preserves RGB. |
-| `do_color_char` | `Color` | Fill RGBA; RGB allows HDR, target alpha clamps to 0..1. |
-| `do_offset_char` | `Vector2` | Additional offset in label-local pixels. |
-| `do_rotate_char` | `Vector3` | YXZ Euler angles in radians; also accepts `RotateMode`. |
-| `do_scale_char` | `Vector2` | Per-axis scale multipliers; negative values mirror. |
+| `do_fade_chars` | `f64` / `float` | Alpha target in 0..1; preserves RGB. |
+| `do_color_chars` | `Color` | Fill RGBA; RGB allows HDR, target alpha clamps to 0..1. |
+| `do_offset_chars` | `Vector2` | Additional offset in label-local pixels. |
+| `do_rotate_chars` | `Vector3` | YXZ Euler angles in radians; also accepts `RotateMode`. |
+| `do_scale_chars` | `Vector2` | Per-axis scale multipliers; negative values mirror. |
 
 Starting values are captured when each character's delay elapses and retained
 for replay. Before
@@ -245,15 +253,15 @@ no perspective, depth sorting or 3D lighting.
 
 | Rust effect constructors | Strength |
 |---|---|
-| `do_punch_char_offset`, `do_shake_char_offset` | `Vector2`, pixel offsets |
-| `do_punch_char_rotation`, `do_shake_char_rotation` | `Vector3`, radians |
-| `do_punch_char_scale`, `do_shake_char_scale` | `Vector2`, additive scale deltas |
+| `do_punch_chars_offset`, `do_shake_chars_offset` | `Vector2`, pixel offsets |
+| `do_punch_chars_rotation`, `do_shake_chars_rotation` | `Vector3`, radians |
+| `do_punch_chars_scale`, `do_shake_chars_scale` | `Vector2`, additive scale deltas |
 
-Punch arguments after the index are `punch, duration, vibrato, elasticity,
-blendable`. GDScript defaults are `vibrato=10`, `elasticity=1.0`, `blendable=true`.
-Shake arguments are `duration, strength, vibrato, randomness, fade_out,
-randomness_mode, blendable`; defaults are `10`, `90.0`, `true`,
-`Spire.SHAKE_RANDOMNESS_MODE_FULL`, `true`. Rust callers supply all arguments.
+After `delay_curve, start_index, end_index`, rotation takes `mode, blendable`
+(default mode: `Spire.ROTATE_MODE_FAST`). Punch takes `vibrato, elasticity,
+blendable` (defaults: `10`, `1.0`, `true`). Shake takes `vibrato, randomness,
+fade_out, randomness_mode, blendable` (defaults: `10`, `90.0`, `true`,
+`Spire.SHAKE_RANDOMNESS_MODE_FULL`, `true`). Rust callers supply all arguments.
 These reuse Spire's independently authored punch math and interpolated waypoint
 shake sampler, including their existing looping and restoration behavior.
 
@@ -263,6 +271,8 @@ including characters still waiting to start, and does nothing while stopped.
 It skips loop events and applies the final leg's direction for finite playback.
 Blendable effects replace only their
 own additive contribution; competing absolute tweens use processing order.
+For basic tweens, `blendable=true` adds each change to the current channel value,
+preserving concurrent writes. Completion leaves that accumulated value in place.
 
 Invalid duration becomes one second. Nonfinite target components use safe
 defaults. Alpha/elasticity clamp to 0..1; randomness clamps to 0..180 degrees;

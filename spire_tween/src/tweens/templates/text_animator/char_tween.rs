@@ -38,6 +38,7 @@ struct CharacterPlayback {
     finished: bool,
     sample: Option<f64>,
     initial: Option<Initial>,
+    previous_progress: f64,
     previous: Vector3,
     generated: bool,
     epoch: u64,
@@ -56,6 +57,7 @@ impl CharacterPlayback {
             finished: false,
             sample: None,
             initial: None,
+            previous_progress: 0.0,
             previous: Vector3::ZERO,
             generated: false,
             epoch: 0,
@@ -70,6 +72,7 @@ impl CharacterPlayback {
         self.started = false;
         self.finished = false;
         self.sample = None;
+        self.previous_progress = 0.0;
         self.generated = false;
     }
 
@@ -84,6 +87,11 @@ impl CharacterPlayback {
             self.generated = false;
             self.epoch = renderer.epoch;
         }
+        if self.epoch != renderer.epoch {
+            // A refresh discarded our previous contribution along with the text state.
+            self.previous_progress = 0.0;
+            self.epoch = renderer.epoch;
+        }
         let index = self.index;
         let initial = *self.initial.get_or_insert_with(|| match effect {
             Effect::Color(..) => Initial::Color(renderer.get_char_color(index)),
@@ -95,17 +103,45 @@ impl CharacterPlayback {
         });
         match (effect, initial) {
             (Effect::Color(_, to), Initial::Color(from)) => {
-                renderer.write(index, |c, stamp| c.set_color(from.lerp(to, p), stamp));
+                let value = if blendable {
+                    renderer.get_char_color(index) + from.lerp(to, p) - from.lerp(to, self.previous_progress)
+                } else {
+                    from.lerp(to, p)
+                };
+                renderer.write(index, |c, stamp| c.set_color(value, stamp));
             }
             (Effect::Fade(_, to), Initial::Alpha(from)) => {
-                renderer.write(index, |c, stamp| c.alpha.set(Some(from + (to - from) * p), stamp));
+                let value = if blendable {
+                    renderer.get_char_alpha(index) + (to - from) * (p - self.previous_progress)
+                } else {
+                    from + (to - from) * p
+                };
+                renderer.write(index, |c, stamp| c.alpha.set(Some(value), stamp));
             }
             (Effect::Offset(_, to), Initial::Vector2(from)) => {
-                renderer.set_char_offset(index, from.lerp(to, p as real))
+                let value = if blendable {
+                    renderer.get_char_offset(index) + (to - from) * (p - self.previous_progress) as real
+                } else {
+                    from.lerp(to, p as real)
+                };
+                renderer.set_char_offset(index, value);
             }
-            (Effect::Scale(_, to), Initial::Vector2(from)) => renderer.set_char_scale(index, from.lerp(to, p as real)),
+            (Effect::Scale(_, to), Initial::Vector2(from)) => {
+                let value = if blendable {
+                    renderer.get_char_scale(index) + (to - from) * (p - self.previous_progress) as real
+                } else {
+                    from.lerp(to, p as real)
+                };
+                renderer.set_char_scale(index, value);
+            }
             (Effect::Rotation(_, to, mode), Initial::Vector3(from)) => {
-                renderer.set_char_rotation(index, tween::rotation_at(from, to, p, mode));
+                let value = if blendable {
+                    renderer.get_char_rotation(index) + tween::rotation_at(from, to, p, mode)
+                        - tween::rotation_at(from, to, self.previous_progress, mode)
+                } else {
+                    tween::rotation_at(from, to, p, mode)
+                };
+                renderer.set_char_rotation(index, value);
             }
             (_, Initial::Vector3(from)) => {
                 let channel = effect.impulse_channel().expect("impulse initial value");
@@ -129,6 +165,7 @@ impl CharacterPlayback {
             }
             _ => unreachable!("initial value is captured from this effect"),
         }
+        self.previous_progress = p;
     }
 
     fn shake(&mut self, settings: ShakeSettings<3>, progress: f64) -> Vector3 {
@@ -206,10 +243,7 @@ impl ShakeSettings<2> {
 /// Validate and snapshot the curve at the selected indices. The curve supplies
 /// non-negative start delays in multiples of each character's duration.
 pub(crate) fn resolve_char_start_delays(first: i64, last: i64, duration: f64, curve: &EaseKind) -> Result<Vec<f64>> {
-    ensure!(
-        first == last || first >= 0 && last >= first,
-        "`first` and `last` must form a non-empty range."
-    );
+    ensure!(first == last || first >= 0 && last >= first, "`first` and `last` must form a non-empty range.");
     ensure!(duration.is_finite() && duration > 0.0, "`duration` must be finite and positive.");
     let count = last
         .checked_sub(first)

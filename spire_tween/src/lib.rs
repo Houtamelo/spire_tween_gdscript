@@ -257,6 +257,7 @@ pub mod prelude {
             PropertyDataViaCallable,
             Sequence,
             SpireCharRenderer,
+            SpireCharTween,
             SpireDoRichTextCharacters,
             SpireFlags,
             SpireRichTextEffectPreset,
@@ -283,6 +284,7 @@ pub mod prelude {
             do_shake_vec3,
             generated_classes_data::*,
             generated_types_data::*,
+            tween_from_gd_handle,
         },
     };
 

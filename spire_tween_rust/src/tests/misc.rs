@@ -38,6 +38,8 @@ impl ITestClass for MiscTests {
 
     fn test_list() -> Vec<NamedTest<Self>> {
         vec![
+            ("test_characters_registered_api", Self::test_characters_registered_api),
+            ("test_characters_blendable_channels", Self::test_characters_blendable_channels),
             ("test_characters_translation", Self::test_characters_translation),
             ("test_characters_ranges", Self::test_characters_ranges),
             ("test_characters_ease_kind", Self::test_characters_ease_kind),

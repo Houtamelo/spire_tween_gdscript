@@ -47,21 +47,21 @@ func _build(node: Node) -> SpireSequence:
 	match style:
 		Style.WAVE, Style.BOB:
 			_initialize(label, &"offset", -amplitude)
-			tween = label.offset_chars(first_character, last, amplitude, duration, curve)
+			tween = label.do_offset_chars(amplitude, duration, curve, first_character, last)
 		Style.BREATHING:
 			_initialize(label, &"pivot", pivot)
 			_initialize(label, &"scale", Vector2.ONE - amplitude)
-			tween = label.scale_chars(first_character, last, Vector2.ONE + amplitude, duration, curve)
+			tween = label.do_scale_chars(Vector2.ONE + amplitude, duration, curve, first_character, last)
 		Style.WOBBLE:
 			_initialize(label, &"pivot", pivot)
 			_initialize(label, &"rotation", -rotation)
-			tween = label.rotate_chars(first_character, last, rotation, duration, curve)
+			tween = label.do_rotate_chars(rotation, duration, curve, first_character, last)
 		Style.TREMBLING:
-			tween = label.shake_chars_offset(first_character, last, duration, amplitude.abs(), curve, vibrato, 90.0, false)
+			tween = label.do_shake_chars_offset(amplitude.abs(), duration, curve, first_character, last, vibrato, 90.0, false)
 		Style.COLOR_CYCLE:
 			_initialize(label, &"color", color_from)
-			tween = label.color_chars(first_character, last, color_to, duration, curve)
+			tween = label.do_color_chars(color_to, duration, curve, first_character, last)
 		Style.ALPHA_PULSE:
 			_initialize(label, &"alpha", minimum_alpha)
-			tween = label.fade_chars(first_character, last, 1.0, duration, curve)
+			tween = label.do_fade_chars(1.0, duration, curve, first_character, last)
 	return Spire.sequence().append(_configure(tween, true))

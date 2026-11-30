@@ -26,7 +26,7 @@ func test_character_ranges_real_rendering() -> bool:
 	var delay := Curve.new()
 	delay.add_point(Vector2.ZERO, 0.0, 0.5)
 	delay.add_point(Vector2(1, 0.5), 0.5, 0.0)
-	var tween := n.offset_chars(0, 1, Vector2(10, 0), 1, delay)
+	var tween := n.do_offset_chars(Vector2(10, 0), 1, delay, 0, 1)
 	tween.set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(Spire.EASE_LINEAR)
 	tween.custom_step(0.25)
 	await _draw_frames()

@@ -8,11 +8,19 @@ use super::{
 };
 
 type Driver = TweenPtr<CharTweenData>;
-fn manual(t: SpireTween<CharTweenData>) -> Driver {
-    TweenPtr::new(
-        t.with_process_mode(ProcessMode::Manual)
-            .with_ease(EaseKind::Basic(Ease::Linear)),
-    )
+fn native(t: Gd<SpireCharTween>) -> Driver {
+    let AnyTween::Char(t) = tween_from_gd_handle(t.upcast()).expect("character tween handle") else {
+        panic!("expected a Char tween")
+    };
+    assert!(t.is_registered(), "all character constructors register immediately");
+    t
+}
+fn manual(t: Gd<SpireCharTween>) -> Driver {
+    let mut t = native(t);
+    t.unregister();
+    t.set_process_mode(ProcessMode::Manual);
+    t.set_ease(EaseKind::Basic(Ease::Linear));
+    t
 }
 fn step(t: &Driver, delta: f64) { let _ = t.custom_step(delta, false); }
 fn overshoot_ease() -> EaseKind {
@@ -38,6 +46,138 @@ fn label(parent: &mut Node2D, text: &str, bbcode: bool) -> Gd<SpireRichTextLabel
 }
 
 impl MiscTests {
+    pub(super) fn test_characters_registered_api(&mut self) -> PinnedTestTask {
+        use godot::meta::GodotImmutable;
+
+        let default = EaseKind::Basic(Ease::Default).into_runtime_immutable();
+        assert_eq!(default.to_variant().get_type(), VariantType::INT);
+        assert!(matches!(default, EaseKind::Basic(Ease::Default)));
+        // Only the integer branch may enter shared default-argument storage.
+        godot_print!("EXPECTED_INVALID_EASE_DEFAULT_BEGIN");
+        for invalid in [
+            EaseKind::GodotCurve(Curve::new_gd()),
+            EaseKind::Callable(Callable::from_fn("invalid_default", |_| 0.0.to_variant())),
+        ] {
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { invalid.into_runtime_immutable() }))
+                    .is_err()
+            );
+        }
+
+        godot_print!("EXPECTED_INVALID_EASE_DEFAULT_END");
+        let mut n = label(&mut self.base_mut(), "AB", false);
+        assert!(n.has_method("do_offset_chars"));
+        assert!(!n.has_method("offset_char"));
+        assert!(!n.has_method("offset_chars"));
+        let defaulted = n.call("do_offset_chars", &[Vector2::ONE.to_variant(), 1.0.to_variant()]);
+        let mut defaulted = manual(defaulted.to::<Gd<SpireCharTween>>());
+        defaulted.force_complete();
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::ONE);
+        SpireRichTextLabel::reset(n.clone());
+        let mut reentered = n.clone();
+        let calls = RcPtr::new(0);
+        let mut observed = calls.clone();
+        let curve = EaseKind::Callable(Callable::from_fn("reentrant_character_delay", move |_| {
+            // This must work while the trait caller holds n.bind_mut().
+            reentered.bind_mut().effect_presets.clear();
+            *observed += 1;
+            0.0.to_variant()
+        }));
+        let tween = n
+            .bind_mut()
+            .do_offset_chars(Vector2::new(8.0, 0.0), 1.0, curve, 1, 1, false);
+        assert_eq!(*calls, 1);
+        let mut tween = manual(tween);
+        step(&tween, 0.5);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::ZERO);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::new(4.0, 0.0));
+        tween.force_complete();
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::new(8.0, 0.0));
+        n.free();
+        Box::pin(async {})
+    }
+
+    pub(super) fn test_characters_blendable_channels(&mut self) -> PinnedTestTask {
+        let mut n = label(&mut self.base_mut(), "ABCDE", false);
+        for blendable in [false, true] {
+            SpireRichTextLabel::reset(n.clone());
+            let mut tweens = [
+                manual(n.do_offset_chars(Vector2::new(8.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, blendable)),
+                manual(n.do_scale_chars(Vector2::splat(3.0), 1.0, EaseKind::Basic(Ease::Linear), 1, 1, blendable)),
+                manual(n.do_color_chars(
+                    Color::from_rgba(0.2, 0.4, 0.6, 1.0),
+                    1.0,
+                    EaseKind::Basic(Ease::Linear),
+                    2,
+                    2,
+                    blendable,
+                )),
+                manual(n.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 3, 3, blendable)),
+                manual(n.do_rotate_chars(
+                    Vector3::new(0.0, 0.0, 1.0),
+                    1.0,
+                    EaseKind::Basic(Ease::Linear),
+                    4,
+                    4,
+                    RotateMode::Fast,
+                    blendable,
+                )),
+            ];
+            for t in &tweens {
+                step(t, 0.25);
+            }
+            SpireRichTextLabel::set_char_offset(n.clone(), 0, Vector2::new(20.0, 0.0));
+            SpireRichTextLabel::set_char_scale(n.clone(), 1, Vector2::splat(5.0));
+            SpireRichTextLabel::set_char_color(n.clone(), 2, Color::from_rgba(0.9, 0.8, 0.7, 1.0));
+            SpireRichTextLabel::set_char_alpha(n.clone(), 3, 0.6);
+            SpireRichTextLabel::set_char_rotation(n.clone(), 4, Vector3::new(0.0, 0.0, 2.0));
+            for t in &tweens {
+                step(t, 0.25);
+            }
+            v2(
+                SpireRichTextLabel::get_char_offset(n.clone(), 0),
+                Vector2::new(if blendable { 22.0 } else { 4.0 }, 0.0),
+            );
+            v2(SpireRichTextLabel::get_char_scale(n.clone(), 1), Vector2::splat(if blendable { 5.5 } else { 2.0 }));
+            let color = SpireRichTextLabel::get_char_color(n.clone(), 2);
+            let expected =
+                if blendable { Color::from_rgba(0.7, 0.65, 0.6, 1.0) } else { Color::from_rgba(0.6, 0.7, 0.8, 1.0) };
+            for (actual, expected) in [
+                (color.r, expected.r),
+                (color.g, expected.g),
+                (color.b, expected.b),
+                (color.a, expected.a),
+            ] {
+                near(actual as f64, expected as f64);
+            }
+            near(SpireRichTextLabel::get_char_alpha(n.clone(), 3), if blendable { 0.35 } else { 0.5 });
+            v3(
+                SpireRichTextLabel::get_char_rotation(n.clone(), 4),
+                Vector3::new(0.0, 0.0, if blendable { 2.25 } else { 0.5 }),
+            );
+            // Rebuilt state must not subtract a contribution the refresh discarded.
+            SpireRichTextLabel::refresh(n.clone());
+            for t in &tweens {
+                step(t, 0.25);
+            }
+            v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::new(6.0, 0.0));
+            for t in &mut tweens {
+                t.force_complete();
+            }
+            v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::new(8.0, 0.0));
+            // Replay and stop preserve ordinary character-tween lifecycle behavior.
+            tweens[0].play();
+            step(&tweens[0], 0.25);
+            v2(
+                SpireRichTextLabel::get_char_offset(n.clone(), 0),
+                Vector2::new(if blendable { 10.0 } else { 2.0 }, 0.0),
+            );
+            tweens[0].stop();
+        }
+        n.free();
+        Box::pin(async {})
+    }
+
     pub(super) fn test_characters_ease_kind(&mut self) -> PinnedTestTask {
         let value = EaseKind::Basic(Ease::Linear);
         near(value.sample(0.5), 0.5);
@@ -68,15 +208,16 @@ impl MiscTests {
         ] {
             assert!(invalid.try_to::<EaseKind>().is_err());
         }
-        let n = label(&mut self.base_mut(), "ABC", false);
-        let mut t = manual(n.do_offset_chars(0, -1, Vector2::new(10.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear)));
+        let mut n = label(&mut self.base_mut(), "ABC", false);
+        let mut t =
+            manual(n.do_offset_chars(Vector2::new(10.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear), 0, -1, false));
         near(t.get_duration(), 2.0);
         step(&t, 0.5);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::new(5.0, 0.0));
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::ZERO);
         t.stop();
         SpireRichTextLabel::reset(n.clone());
-        let t = manual(n.do_offset_chars(0, -1, Vector2::new(10.0, 0.0), 1.0, from_callable));
+        let t = manual(n.do_offset_chars(Vector2::new(10.0, 0.0), 1.0, from_callable, 0, -1, false));
         near(t.get_duration(), 1.5);
         step(&t, 0.5);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::new(2.5, 0.0));
@@ -85,16 +226,21 @@ impl MiscTests {
     }
 
     pub(super) fn test_characters_ranges(&mut self) -> PinnedTestTask {
-        let n = label(&mut self.base_mut(), "ABC", false);
+        let mut n = label(&mut self.base_mut(), "ABC", false);
         let mut curve = Curve::new_gd();
         curve.add_point(Vector2::ZERO);
         curve.add_point(Vector2::ONE);
         curve.set_point_right_tangent(0, 1.0);
         curve.set_point_left_tangent(1, 1.0);
         // Borrowed-label constructors must also work without reborrowing Rust state.
-        let tween = n
-            .bind()
-            .do_offset_chars(0, -1, Vector2::new(10.0, 0.0), 1.0, EaseKind::GodotCurve(curve.clone()));
+        let tween = n.bind_mut().do_offset_chars(
+            Vector2::new(10.0, 0.0),
+            1.0,
+            EaseKind::GodotCurve(curve.clone()),
+            0,
+            -1,
+            false,
+        );
         let t = manual(tween);
         let any: AnyTween = t.clone().into();
         assert!(matches!(any, AnyTween::Char(_)));
@@ -114,27 +260,33 @@ impl MiscTests {
         assert_eq!(t.get_loops_finished(), 1);
         assert!(t.is_stopped());
         let mut sequence = TweenSequence::new();
-        sequence.append(n.do_scale_chars(0, -1, Vector2::splat(2.0), 0.5, EaseKind::Basic(Ease::Linear)));
+        sequence.append_ptr(native(n.do_scale_chars(
+            Vector2::splat(2.0),
+            0.5,
+            EaseKind::Basic(Ease::Linear),
+            0,
+            -1,
+            false,
+        )));
         let mut sequence = TweenPtr::new(sequence.with_process_mode(ProcessMode::Manual));
         sequence.force_complete();
         v2(SpireRichTextLabel::get_char_scale(n.clone(), 2), Vector2::splat(2.0));
-        let carried = manual(
-            n.do_offset_chars(
-                0,
-                2,
-                Vector2::ONE,
-                1.0,
-                EaseKind::GodotCurve({
-                    let mut curve = Curve::new_gd();
-                    curve.add_point(Vector2::ZERO);
-                    curve.add_point(Vector2::new(1.0, 0.5));
-                    curve.set_point_right_tangent(0, 0.5);
-                    curve.set_point_left_tangent(1, 0.5);
-                    curve
-                }),
-            )
-            .with_loops(2, LoopMode::Restart),
-        );
+        let mut carried = manual(n.do_offset_chars(
+            Vector2::ONE,
+            1.0,
+            EaseKind::GodotCurve({
+                let mut curve = Curve::new_gd();
+                curve.add_point(Vector2::ZERO);
+                curve.add_point(Vector2::new(1.0, 0.5));
+                curve.set_point_right_tangent(0, 0.5);
+                curve.set_point_left_tangent(1, 0.5);
+                curve
+            }),
+            0,
+            2,
+            false,
+        ));
+        carried.set_loops(2, LoopMode::Restart);
         assert!(matches!(carried.custom_step(4.0, false), TweenStepResult::Stepped(AdvanceTimeResult::Playing)));
         assert_eq!(carried.get_loops_finished(), 1);
         match carried.custom_step(0.0, false) {
@@ -151,15 +303,15 @@ impl MiscTests {
     }
 
     pub(super) fn test_characters_range_failures(&mut self) -> PinnedTestTask {
-        let n = label(&mut self.base_mut(), "AB", false);
+        let mut n = label(&mut self.base_mut(), "AB", false);
         let mut curve = Curve::new_gd();
         curve.set_min_value(-1.0);
         curve.add_point(Vector2::new(0.0, -0.5));
         curve.add_point(Vector2::new(1.0, -0.5));
-        let invalid = manual(n.do_offset_chars(0, 1, Vector2::ONE, 1.0, EaseKind::GodotCurve(curve)));
+        let invalid = manual(n.do_offset_chars(Vector2::ONE, 1.0, EaseKind::GodotCurve(curve), 0, 1, false));
         assert!(matches!(invalid.custom_step(0.25, false), TweenStepResult::Stepped(AdvanceTimeResult::ShouldDespawn)));
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::ZERO);
-        let valid = manual(n.do_offset_chars(0, 1, Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear)));
+        let valid = manual(n.do_offset_chars(Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear), 0, 1, false));
         n.free();
         assert!(matches!(valid.custom_step(0.25, false), TweenStepResult::Stepped(AdvanceTimeResult::ShouldDespawn)));
         Box::pin(async {})
@@ -186,7 +338,7 @@ impl MiscTests {
             assert!(state.effect_presets.at(0).is_none());
             assert!(state.effect_presets.at(1).is_some());
         }
-        let animator = n.clone();
+        let mut animator = n.clone();
         let baseline = plain.clone();
         Box::pin(async move {
             for _ in 0..4 {
@@ -201,7 +353,14 @@ impl MiscTests {
                 .0
                 .origin;
             v2(before.origin - origin, Vector2::new(12.0, 0.0));
-            let mut tween = manual(animator.do_offset_char(0, Vector2::new(3.0, 0.0), 1.0));
+            let mut tween = manual(animator.do_offset_chars(
+                Vector2::new(3.0, 0.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
+                false,
+            ));
             tween.force_complete();
             for _ in 0..4 {
                 next_frame().await;
@@ -245,11 +404,19 @@ impl MiscTests {
 
     pub(super) fn test_characters_rotation(&mut self) -> PinnedTestTask {
         let n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
+        let mut a = n.clone();
         let angle = std::f32::consts::TAU * 2.0 + 0.8;
         for mode in [RotateMode::Fast, RotateMode::FastBeyond360] {
             SpireRichTextLabel::reset(a.clone());
-            let t = manual(a.do_rotate_char(0, Vector3::new(0.0, 0.0, angle), 1.0, mode));
+            let t = manual(a.do_rotate_chars(
+                Vector3::new(0.0, 0.0, angle),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
+                mode,
+                false,
+            ));
             step(&t, 0.5);
             near(
                 SpireRichTextLabel::get_char_rotation(a.clone(), 0).z as f64,
@@ -260,7 +427,7 @@ impl MiscTests {
         let by = Vector3::new(0.3, -0.4, 0.0);
         for mode in [RotateMode::WorldAxisAdd, RotateMode::LocalAxisAdd] {
             SpireRichTextLabel::set_char_rotation(a.clone(), 0, from);
-            let mut t = manual(a.do_rotate_char(0, by, 1.0, mode));
+            let mut t = manual(a.do_rotate_chars(by, 1.0, EaseKind::Basic(Ease::Linear), 0, 0, mode, false));
             t.force_complete();
             let expected = if mode == RotateMode::WorldAxisAdd {
                 Quaternion::from_euler(by) * Quaternion::from_euler(from)
@@ -280,10 +447,19 @@ impl MiscTests {
 
     pub(super) fn test_characters_effect_refresh(&mut self) -> PinnedTestTask {
         let mut n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
+        let mut a = n.clone();
         for blendable in [true, false] {
             SpireRichTextLabel::reset(a.clone());
-            let mut t = manual(a.do_punch_char_offset(0, Vector2::new(4.0, 0.0), 1.0, 4, 1.0, blendable));
+            let mut t = manual(a.do_punch_chars_offset(
+                Vector2::new(4.0, 0.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
+                4,
+                1.0,
+                blendable,
+            ));
             step(&t, 0.1);
             v2(SpireRichTextLabel::get_char_offset(a.clone(), 0), Vector2::new(4.0, 0.0));
             n.set_text(if blendable { "B" } else { "C" });
@@ -301,8 +477,8 @@ impl MiscTests {
 
     pub(super) fn test_characters_automatic(&mut self) -> PinnedTestTask {
         let mut n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
-        let mut t = a.do_offset_char(0, Vector2::new(8.0, 0.0), 0.05).register();
+        let mut a = n.clone();
+        let mut t = native(a.do_offset_chars(Vector2::new(8.0, 0.0), 0.05, EaseKind::Basic(Ease::Linear), 0, 0, false));
         let events = RcPtr::new([0, 0]);
         t.stopped_connect(
             {
@@ -378,29 +554,77 @@ impl MiscTests {
         assert!(!SpireRichTextLabel::is_valid_char(a.clone(), 2));
         // Both trait receivers build label-linked callables without reborrowing userdata.
         SpireRichTextLabel::set_char_offset(n.clone(), 1, Vector2::ZERO);
-        let mut from_ref = manual(n.bind().do_offset_char(1, Vector2::new(6.0, 0.0), 1.0));
+        let mut from_ref = manual(n.bind_mut().do_offset_chars(
+            Vector2::new(6.0, 0.0),
+            1.0,
+            EaseKind::Basic(Ease::Linear),
+            1,
+            1,
+            false,
+        ));
         assert_eq!(from_ref.get_owner().instance_id(), n.instance_id());
         step(&from_ref, 0.5);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::new(3.0, 0.0));
         from_ref.force_complete();
         let builders = {
-            let state = n.bind_mut();
+            let mut state = n.bind_mut();
             [
-                state.do_offset_char(99, Vector2::ONE, 1.0),
-                state.do_scale_char(99, Vector2::ONE, 1.0),
-                state.do_color_char(99, Color::RED, 1.0),
-                state.do_fade_char(99, 0.0, 1.0),
-                state.do_rotate_char(99, Vector3::ONE, 1.0, RotateMode::Fast),
-                state.do_punch_char_offset(99, Vector2::ONE, 1.0, 4, 1.0, true),
-                state.do_punch_char_rotation(99, Vector3::ONE, 1.0, 4, 1.0, true),
-                state.do_punch_char_scale(99, Vector2::ONE, 1.0, 4, 1.0, true),
-                state.do_shake_char_offset(99, 1.0, Vector2::ONE, 4, 90.0, true, ShakeRandomnessMode::Full, true),
-                state.do_shake_char_rotation(99, 1.0, Vector3::ONE, 4, 90.0, true, ShakeRandomnessMode::Full, true),
-                state.do_shake_char_scale(99, 1.0, Vector2::ONE, 4, 90.0, true, ShakeRandomnessMode::Full, true),
+                state.do_offset_chars(Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, false),
+                state.do_scale_chars(Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, false),
+                state.do_color_chars(Color::RED, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, false),
+                state.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, false),
+                state.do_rotate_chars(
+                    Vector3::ONE,
+                    1.0,
+                    EaseKind::Basic(Ease::Linear),
+                    99,
+                    99,
+                    RotateMode::Fast,
+                    false,
+                ),
+                state.do_punch_chars_offset(Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, 4, 1.0, true),
+                state.do_punch_chars_rotation(Vector3::ONE, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, 4, 1.0, true),
+                state.do_punch_chars_scale(Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear), 99, 99, 4, 1.0, true),
+                state.do_shake_chars_offset(
+                    Vector2::ONE,
+                    1.0,
+                    EaseKind::Basic(Ease::Linear),
+                    99,
+                    99,
+                    4,
+                    90.0,
+                    true,
+                    ShakeRandomnessMode::Full,
+                    true,
+                ),
+                state.do_shake_chars_rotation(
+                    Vector3::ONE,
+                    1.0,
+                    EaseKind::Basic(Ease::Linear),
+                    99,
+                    99,
+                    4,
+                    90.0,
+                    true,
+                    ShakeRandomnessMode::Full,
+                    true,
+                ),
+                state.do_shake_chars_scale(
+                    Vector2::ONE,
+                    1.0,
+                    EaseKind::Basic(Ease::Linear),
+                    99,
+                    99,
+                    4,
+                    90.0,
+                    true,
+                    ShakeRandomnessMode::Full,
+                    true,
+                ),
             ]
         };
         for builder in builders {
-            assert_eq!(builder.get_owner().instance_id(), n.instance_id());
+            assert_eq!(native(builder.clone()).get_owner().instance_id(), n.instance_id());
             let mut tween = manual(builder);
             step(&tween, 0.25);
             assert_eq!(tween.get_state(), TweenState::Playing);
@@ -414,12 +638,21 @@ impl MiscTests {
 
     pub(super) fn test_characters_channels(&mut self) -> PinnedTestTask {
         let n = label(&mut self.base_mut(), "ABC", false);
-        let a = n.clone();
+        let mut a = n.clone();
         SpireRichTextLabel::set_char_offset(a.clone(), 0, Vector2::new(2.0, 4.0));
-        let mut offset = manual(a.do_offset_char(0, Vector2::new(10.0, 12.0), 1.0));
-        let mut scale = manual(a.do_scale_char(1, Vector2::new(3.0, 5.0), 1.0));
+        let mut offset =
+            manual(a.do_offset_chars(Vector2::new(10.0, 12.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false));
+        let mut scale =
+            manual(a.do_scale_chars(Vector2::new(3.0, 5.0), 1.0, EaseKind::Basic(Ease::Linear), 1, 1, false));
         SpireRichTextLabel::set_char_color(a.clone(), 2, Color::from_rgba(1.0, 0.0, 0.0, 0.8));
-        let mut color = manual(a.do_color_char(2, Color::from_rgba(0.0, 0.0, 1.0, 0.4), 1.0));
+        let mut color = manual(a.do_color_chars(
+            Color::from_rgba(0.0, 0.0, 1.0, 0.4),
+            1.0,
+            EaseKind::Basic(Ease::Linear),
+            2,
+            2,
+            false,
+        ));
         for t in [&offset, &scale, &color] {
             step(t, 0.5);
         }
@@ -427,7 +660,7 @@ impl MiscTests {
         v2(SpireRichTextLabel::get_char_scale(a.clone(), 1), Vector2::new(2.0, 3.0));
         near(SpireRichTextLabel::get_char_color(a.clone(), 2).r as f64, 0.5);
         near(SpireRichTextLabel::get_char_alpha(a.clone(), 2), 0.6);
-        let mut fade = manual(a.do_fade_char(2, 0.0, 1.0));
+        let mut fade = manual(a.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 2, 2, false));
         step(&fade, 0.5);
         near(SpireRichTextLabel::get_char_alpha(a.clone(), 2), 0.3);
         near(SpireRichTextLabel::get_char_color(a.clone(), 2).r as f64, 0.5);
@@ -438,7 +671,7 @@ impl MiscTests {
         v2(SpireRichTextLabel::get_char_scale(a.clone(), 1), Vector2::new(3.0, 5.0));
         near(SpireRichTextLabel::get_char_alpha(a.clone(), 2), 0.0);
         SpireRichTextLabel::set_char_alpha(a.clone(), 2, 1.0);
-        let mut overshoot = manual(a.do_fade_char(2, 0.0, 1.0));
+        let mut overshoot = manual(a.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 2, 2, false));
         overshoot.set_ease(overshoot_ease());
         step(&overshoot, 0.5);
         assert!(
@@ -448,7 +681,14 @@ impl MiscTests {
         overshoot.force_complete();
         near(SpireRichTextLabel::get_char_alpha(a.clone(), 2), 0.0);
         SpireRichTextLabel::set_char_color(a.clone(), 2, Color::WHITE);
-        let mut overshoot = manual(a.do_color_char(2, Color::from_rgba(0.0, 0.0, 1.0, 0.0), 1.0));
+        let mut overshoot = manual(a.do_color_chars(
+            Color::from_rgba(0.0, 0.0, 1.0, 0.0),
+            1.0,
+            EaseKind::Basic(Ease::Linear),
+            2,
+            2,
+            false,
+        ));
         overshoot.set_ease(overshoot_ease());
         step(&overshoot, 0.5);
         assert!(SpireRichTextLabel::get_char_alpha(a.clone(), 2) < 0.0);
@@ -460,8 +700,8 @@ impl MiscTests {
 
     pub(super) fn test_characters_refresh(&mut self) -> PinnedTestTask {
         let mut n = label(&mut self.base_mut(), "ABC", false);
-        let a = n.clone();
-        let mut t = manual(a.do_offset_char(2, Vector2::new(8.0, 0.0), 1.0));
+        let mut a = n.clone();
+        let mut t = manual(a.do_offset_chars(Vector2::new(8.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear), 2, 2, false));
         step(&t, 0.25);
         v2(SpireRichTextLabel::get_char_offset(a.clone(), 2), Vector2::new(2.0, 0.0));
         n.set_text("12345");
@@ -506,7 +746,7 @@ impl MiscTests {
         assert_eq!(*events, [1, 1, 1]);
         v2(SpireRichTextLabel::get_char_offset(a.clone(), 2), Vector2::new(8.0, 0.0));
         assert_eq!(t.get_state(), TweenState::Stopped);
-        let mut invalid = manual(a.do_offset_char(-1, Vector2::ONE, 1.0));
+        let mut invalid = manual(a.do_offset_chars(Vector2::ONE, 1.0, EaseKind::Basic(Ease::Linear), -1, -1, false));
         assert_eq!(invalid.get_state(), TweenState::Playing);
         invalid.force_complete();
         assert_eq!(invalid.get_state(), TweenState::Stopped);
@@ -528,7 +768,8 @@ impl MiscTests {
         let epoch = n.bind().char_renderer.bind().epoch;
         assert_eq!(SpireRichTextLabel::get_character_count(n.clone()), 1);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::new(3.0, 4.0));
-        let mut tween = manual(n.do_offset_char(0, Vector2::new(8.0, 9.0), 1.0));
+        let mut tween =
+            manual(n.do_offset_chars(Vector2::new(8.0, 9.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false));
         tween.force_complete();
         assert_eq!(n.bind().char_renderer.bind().epoch, epoch);
         assert_eq!(n.get_parsed_text(), GString::from("BCSENTINEL"));
@@ -546,8 +787,8 @@ impl MiscTests {
 
     pub(super) fn test_characters_lifecycle(&mut self) -> PinnedTestTask {
         let n = label(&mut self.base_mut(), "AB", false);
-        let a = n.clone();
-        let mut t = manual(a.do_offset_char(0, Vector2::new(8.0, 0.0), 1.0));
+        let mut a = n.clone();
+        let mut t = manual(a.do_offset_chars(Vector2::new(8.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false));
         step(&t, 0.25);
         t.pause();
         step(&t, 0.5);
@@ -583,8 +824,8 @@ impl MiscTests {
         assert_eq!(t.get_state(), TweenState::Stopped);
         assert_eq!(*events, [1, 0]);
         let n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
-        let t = manual(a.do_fade_char(0, 0.0, 1.0));
+        let mut a = n.clone();
+        let t = manual(a.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false));
         n.free();
         step(&t, 1.0);
         assert_eq!(t.get_state(), TweenState::Stopped);
@@ -593,10 +834,12 @@ impl MiscTests {
 
     pub(super) fn test_characters_loops_sequence(&mut self) -> PinnedTestTask {
         let n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
+        let mut a = n.clone();
         for mode in [LoopMode::Restart, LoopMode::Yoyo, LoopMode::Incremental] {
             SpireRichTextLabel::reset(a.clone());
-            let mut t = manual(a.do_offset_char(0, Vector2::new(8.0, 0.0), 1.0).with_loops(2, mode));
+            let mut t =
+                manual(a.do_offset_chars(Vector2::new(8.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false));
+            t.set_loops(2, mode);
             step(&t, 1.0);
             step(&t, 0.25);
             let x = match mode {
@@ -608,13 +851,19 @@ impl MiscTests {
             t.stop();
         }
         SpireRichTextLabel::reset(a.clone());
-        let mut child = a
-            .do_offset_char(0, Vector2::new(8.0, 0.0), 1.0)
-            .with_ease(EaseKind::Basic(Ease::Linear));
+        let mut child =
+            manual(a.do_offset_chars(Vector2::new(8.0, 0.0), 1.0, EaseKind::Basic(Ease::Linear), 0, 0, false));
         child.set_speed_scale(2.0);
         let mut sequence = SpireTween::<Sequence>::new().with_process_mode(ProcessMode::Manual);
-        sequence.append(child);
-        sequence.append(a.do_offset_char(0, Vector2::new(16.0, 0.0), 1.0));
+        sequence.append_ptr(child);
+        sequence.append_ptr(native(a.do_offset_chars(
+            Vector2::new(16.0, 0.0),
+            1.0,
+            EaseKind::Basic(Ease::Linear),
+            0,
+            0,
+            false,
+        )));
         sequence.set_default_ease(Ease::Linear);
         let seq = TweenPtr::new(sequence);
         let _ = seq.custom_step(0.75, false);
@@ -625,11 +874,38 @@ impl MiscTests {
 
     pub(super) fn test_characters_effects(&mut self) -> PinnedTestTask {
         let n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
+        let mut a = n.clone();
         let mut effects = [
-            manual(a.do_punch_char_offset(0, Vector2::new(4.0, 0.0), 1.0, 4, 1.0, true)),
-            manual(a.do_punch_char_scale(0, Vector2::new(0.0, 2.0), 1.0, 4, 1.0, true)),
-            manual(a.do_punch_char_rotation(0, Vector3::new(0.3, 0.0, 0.0), 1.0, 4, 1.0, true)),
+            manual(a.do_punch_chars_offset(
+                Vector2::new(4.0, 0.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
+                4,
+                1.0,
+                true,
+            )),
+            manual(a.do_punch_chars_scale(
+                Vector2::new(0.0, 2.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
+                4,
+                1.0,
+                true,
+            )),
+            manual(a.do_punch_chars_rotation(
+                Vector3::new(0.3, 0.0, 0.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
+                4,
+                1.0,
+                true,
+            )),
         ];
         for t in &effects {
             step(t, 0.1);
@@ -644,30 +920,36 @@ impl MiscTests {
         v2(SpireRichTextLabel::get_char_scale(a.clone(), 0), Vector2::ONE);
         v3(SpireRichTextLabel::get_char_rotation(a.clone(), 0), Vector3::ZERO);
         let mut shakes = [
-            manual(a.do_shake_char_offset(
-                0,
-                1.0,
+            manual(a.do_shake_chars_offset(
                 Vector2::new(4.0, 0.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
                 4,
                 0.0,
                 false,
                 ShakeRandomnessMode::Full,
                 true,
             )),
-            manual(a.do_shake_char_scale(
-                0,
-                1.0,
+            manual(a.do_shake_chars_scale(
                 Vector2::new(0.0, 2.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
                 4,
                 0.0,
                 false,
                 ShakeRandomnessMode::Harmonic,
                 true,
             )),
-            manual(a.do_shake_char_rotation(
-                0,
-                1.0,
+            manual(a.do_shake_chars_rotation(
                 Vector3::new(0.3, 0.0, 0.0),
+                1.0,
+                EaseKind::Basic(Ease::Linear),
+                0,
+                0,
                 4,
                 0.0,
                 false,
@@ -693,8 +975,15 @@ impl MiscTests {
 
     pub(super) fn test_characters_invalid(&mut self) -> PinnedTestTask {
         let mut n = label(&mut self.base_mut(), "A", false);
-        let a = n.clone();
-        let mut t = manual(a.do_offset_char(0, Vector2::new(real::NAN, 4.0), f64::NAN));
+        let mut a = n.clone();
+        let mut t = manual(a.do_offset_chars(
+            Vector2::new(real::NAN, 4.0),
+            f64::NAN,
+            EaseKind::Basic(Ease::Linear),
+            0,
+            0,
+            false,
+        ));
         near(t.get_duration(), 1.0);
         t.force_complete();
         v2(SpireRichTextLabel::get_char_offset(a.clone(), 0), Vector2::new(0.0, 4.0));
@@ -706,13 +995,23 @@ impl MiscTests {
         v2(SpireRichTextLabel::get_char_offset(a.clone(), 0), Vector2::new(0.0, 4.0));
         SpireRichTextLabel::set_char_rotation(a.clone(), 0, Vector3::new(real::NAN, 0.0, 0.0));
         v3(SpireRichTextLabel::get_char_rotation(a.clone(), 0), Vector3::ZERO);
-        let mut t =
-            manual(a.do_shake_char_offset(0, 1.0, Vector2::ONE, 0, real::NAN, false, ShakeRandomnessMode::Full, true));
+        let mut t = manual(a.do_shake_chars_offset(
+            Vector2::ONE,
+            1.0,
+            EaseKind::Basic(Ease::Linear),
+            0,
+            0,
+            0,
+            real::NAN,
+            false,
+            ShakeRandomnessMode::Full,
+            true,
+        ));
         n.set_text("");
         SpireRichTextLabel::refresh(n.clone());
         t.force_complete();
         assert_eq!(t.get_state(), TweenState::Stopped);
-        let mut t = manual(a.do_fade_char(-1, 0.0, 1.0));
+        let mut t = manual(a.do_fade_chars(0.0, 1.0, EaseKind::Basic(Ease::Linear), -1, -1, false));
         assert_eq!(t.get_state(), TweenState::Playing);
         t.force_complete();
         n.free();

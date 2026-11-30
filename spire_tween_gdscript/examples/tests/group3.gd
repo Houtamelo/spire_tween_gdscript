@@ -73,7 +73,7 @@ func _check_pop_bounce_easing(node: Node2D) -> void:
 		var property := DoNode2D.position(node, Vector2(10, -20), 1.0).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(selected)
 		var samples := [0.0]
 		var method := Spire.do_call_float(func(value: float): samples[0] = value, 0.0, 1.0, 1.0).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(selected)
-		var characters := label.offset_chars(0, -1, Vector2(10, -20), 1.0, func(_x: float) -> float: return 0.0).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(selected)
+		var characters := label.do_offset_chars(Vector2(10, -20), 1.0, func(_x: float) -> float: return 0.0, 0, -1).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(selected)
 		for value: float in expected:
 			property.custom_step(0.25)
 			method.custom_step(0.25)
@@ -105,7 +105,7 @@ func _check_pop_bounce_easing(node: Node2D) -> void:
 		blueprint.free()
 	# Pop's negative start-delay samples are invalid for range staggering.
 	label.reset()
-	var invalid := label.offset_chars(0, -1, Vector2.ONE, 1.0, Spire.EASE_IN_POP).set_process_mode(Spire.PROCESS_MODE_MANUAL)
+	var invalid := label.do_offset_chars(Vector2.ONE, 1.0, Spire.EASE_IN_POP, 0, -1).set_process_mode(Spire.PROCESS_MODE_MANUAL)
 	assert_true(not invalid.custom_step(0.25))
 	_v(label.get_char_offset(0), Vector2.ZERO)
 	label.free()

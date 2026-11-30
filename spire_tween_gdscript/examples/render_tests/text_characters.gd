@@ -254,32 +254,32 @@ func _schedule() -> void:
 func _reveal() -> void:
 	var animator: SpireRichTextLabel = _animators.reveal
 	for index in animator.get_character_count():
-		_track(animator.offset_char(index, Vector2.ZERO, 0.65), Spire.EASE_OUT_CUBIC, index * 0.055)
-		_track(animator.fade_char(index, 1.0, 0.5), Spire.EASE_LINEAR, index * 0.055)
+		_track(animator.do_offset_chars(Vector2.ZERO, 0.65, Spire.EASE_LINEAR, index, index), Spire.EASE_OUT_CUBIC, index * 0.055)
+		_track(animator.do_fade_chars(1.0, 0.5, Spire.EASE_LINEAR, index, index), Spire.EASE_LINEAR, index * 0.055)
 
 
 func _basic_channels() -> void:
 	var colors: SpireRichTextLabel = _animators.color
 	for index in colors.get_character_count():
-		_track(colors.color_char(index, [MINT, LILAC, CORAL][index % 3], 0.7), Spire.EASE_LINEAR, index * 0.07).set_loops(2, Spire.LOOP_MODE_YOYO)
+		_track(colors.do_color_chars([MINT, LILAC, CORAL][index % 3], 0.7, Spire.EASE_LINEAR, index, index), Spire.EASE_LINEAR, index * 0.07).set_loops(2, Spire.LOOP_MODE_YOYO)
 	var rotation: SpireRichTextLabel = _animators.rotation
-	_track(rotation.rotate_char(0, Vector3(1.15, 0, 0), 0.8)).set_loops(2, Spire.LOOP_MODE_YOYO)
-	_track(rotation.rotate_char(4, Vector3(0, 1.15, 0), 0.8), Spire.EASE_OUT_CUBIC, 0.18).set_loops(2, Spire.LOOP_MODE_YOYO)
-	_track(rotation.rotate_char(8, Vector3(0, 0, TAU), 1.3, Spire.ROTATE_MODE_FAST_BEYOND_360), Spire.EASE_OUT_CUBIC, 0.35)
+	_track(rotation.do_rotate_chars(Vector3(1.15, 0, 0), 0.8, Spire.EASE_LINEAR, 0, 0)).set_loops(2, Spire.LOOP_MODE_YOYO)
+	_track(rotation.do_rotate_chars(Vector3(0, 1.15, 0), 0.8, Spire.EASE_LINEAR, 4, 4), Spire.EASE_OUT_CUBIC, 0.18).set_loops(2, Spire.LOOP_MODE_YOYO)
+	_track(rotation.do_rotate_chars(Vector3(0, 0, TAU), 1.3, Spire.EASE_LINEAR, 8, 8, Spire.ROTATE_MODE_FAST_BEYOND_360), Spire.EASE_OUT_CUBIC, 0.35)
 	var scale: SpireRichTextLabel = _animators.scale
 	for index in scale.get_character_count():
-		_track(scale.scale_char(index, Vector2(0.65, 1.6), 0.55), Spire.EASE_OUT_CUBIC, index * 0.1).set_loops(2, Spire.LOOP_MODE_YOYO)
+		_track(scale.do_scale_chars(Vector2(0.65, 1.6), 0.55, Spire.EASE_LINEAR, index, index), Spire.EASE_OUT_CUBIC, index * 0.1).set_loops(2, Spire.LOOP_MODE_YOYO)
 
 
 func _effects() -> void:
 	for index in 5:
 		var delay := index * 0.065
-		_track(_animators.punch_0.punch_char_offset(index, Vector2(0, -17), 2.0, 5, 0.65), Spire.EASE_LINEAR, delay)
-		_track(_animators.punch_1.punch_char_rotation(index, Vector3(0, 0, 0.48), 2.0, 5, 0.65), Spire.EASE_LINEAR, delay)
-		_track(_animators.punch_2.punch_char_scale(index, Vector2(0.25, 0.5), 2.0, 5, 0.65), Spire.EASE_LINEAR, delay)
-		_track(_animators.shake_0.shake_char_offset(index, 2.0, Vector2(8, 12), 7, 100.0), Spire.EASE_LINEAR, delay)
-		_track(_animators.shake_1.shake_char_rotation(index, 2.0, Vector3(0.25, 0.25, 0.35), 7, 100.0), Spire.EASE_LINEAR, delay)
-		_track(_animators.shake_2.shake_char_scale(index, 2.0, Vector2(0.22, 0.35), 7, 100.0), Spire.EASE_LINEAR, delay)
+		_track(_animators.punch_0.do_punch_chars_offset(Vector2(0, -17), 2.0, Spire.EASE_LINEAR, index, index, 5, 0.65), Spire.EASE_LINEAR, delay)
+		_track(_animators.punch_1.do_punch_chars_rotation(Vector3(0, 0, 0.48), 2.0, Spire.EASE_LINEAR, index, index, 5, 0.65), Spire.EASE_LINEAR, delay)
+		_track(_animators.punch_2.do_punch_chars_scale(Vector2(0.25, 0.5), 2.0, Spire.EASE_LINEAR, index, index, 5, 0.65), Spire.EASE_LINEAR, delay)
+		_track(_animators.shake_0.do_shake_chars_offset(Vector2(8, 12), 2.0, Spire.EASE_LINEAR, index, index, 7, 100.0), Spire.EASE_LINEAR, delay)
+		_track(_animators.shake_1.do_shake_chars_rotation(Vector3(0.25, 0.25, 0.35), 2.0, Spire.EASE_LINEAR, index, index, 7, 100.0), Spire.EASE_LINEAR, delay)
+		_track(_animators.shake_2.do_shake_chars_scale(Vector2(0.22, 0.35), 2.0, Spire.EASE_LINEAR, index, index, 7, 100.0), Spire.EASE_LINEAR, delay)
 
 
 func _compose() -> void:
@@ -287,15 +287,15 @@ func _compose() -> void:
 	var sequence = Spire.sequence().set_default_children_ease(Spire.EASE_OUT_CUBIC)
 	for index in animator.get_character_count():
 		var delay := index * 0.07
-		sequence.join(animator.offset_char(index, Vector2(0, -18), 0.7).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
-		sequence.join(animator.rotate_char(index, Vector3(0, 0, -0.22), 0.7).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
-		sequence.join(animator.scale_char(index, Vector2(1.12, 1.12), 0.7).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
-		sequence.join(animator.color_char(index, MINT, 0.7).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
+		sequence.join(animator.do_offset_chars(Vector2(0, -18), 0.7, Spire.EASE_LINEAR, index, index).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
+		sequence.join(animator.do_rotate_chars(Vector3(0, 0, -0.22), 0.7, Spire.EASE_LINEAR, index, index).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
+		sequence.join(animator.do_scale_chars(Vector2(1.12, 1.12), 0.7, Spire.EASE_LINEAR, index, index).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
+		sequence.join(animator.do_color_chars(MINT, 0.7, Spire.EASE_LINEAR, index, index).set_delay(delay).set_loops(2, Spire.LOOP_MODE_YOYO))
 	_watch(sequence)
 
 
 func _start_lifetime() -> void:
-	_rebuild_tween = _track(_animators.refresh.offset_char(5, Vector2(0, -24), 3.0), Spire.EASE_LINEAR)
+	_rebuild_tween = _track(_animators.refresh.do_offset_chars(Vector2(0, -24), 3.0, Spire.EASE_LINEAR, 5, 5), Spire.EASE_LINEAR)
 	_rebuild_tween.stopped.connect(func(): _rebuild_events[0] += 1)
 	_rebuild_tween.finished.connect(func(): _rebuild_events[1] += 1)
 

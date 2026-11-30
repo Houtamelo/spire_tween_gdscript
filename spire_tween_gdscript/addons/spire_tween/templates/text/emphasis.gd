@@ -46,23 +46,23 @@ func _build(node: Node) -> SpireSequence:
 	var tween: SpireCharTween
 	match style:
 		Style.PUNCH_OFFSET:
-			tween = label.punch_chars_offset(first_character, last, Vector2(strength.x, strength.y), duration, curve, vibrato, elasticity)
+			tween = label.do_punch_chars_offset(Vector2(strength.x, strength.y), duration, curve, first_character, last, vibrato, elasticity)
 		Style.PUNCH_ROTATION:
-			tween = label.punch_chars_rotation(first_character, last, strength, duration, curve, vibrato, elasticity)
+			tween = label.do_punch_chars_rotation(strength, duration, curve, first_character, last, vibrato, elasticity)
 		Style.PUNCH_SCALE:
-			tween = label.punch_chars_scale(first_character, last, Vector2(strength.x, strength.y), duration, curve, vibrato, elasticity)
+			tween = label.do_punch_chars_scale(Vector2(strength.x, strength.y), duration, curve, first_character, last, vibrato, elasticity)
 		Style.SHAKE:
 			match shake_channel:
-				ShakeChannel.OFFSET: tween = label.shake_chars_offset(first_character, last, duration, Vector2(strength.x, strength.y).abs(), curve, vibrato)
-				ShakeChannel.ROTATION: tween = label.shake_chars_rotation(first_character, last, duration, strength.abs(), curve, vibrato)
-				ShakeChannel.SCALE: tween = label.shake_chars_scale(first_character, last, duration, Vector2(strength.x, strength.y).abs(), curve, vibrato)
+				ShakeChannel.OFFSET: tween = label.do_shake_chars_offset(Vector2(strength.x, strength.y).abs(), duration, curve, first_character, last, vibrato)
+				ShakeChannel.ROTATION: tween = label.do_shake_chars_rotation(strength.abs(), duration, curve, first_character, last, vibrato)
+				ShakeChannel.SCALE: tween = label.do_shake_chars_scale(Vector2(strength.x, strength.y).abs(), duration, curve, first_character, last, vibrato)
 		Style.COLOR_FLASH:
-			tween = label.color_chars(first_character, last, flash_color, duration * 0.5, curve)
+			tween = label.do_color_chars(flash_color, duration * 0.5, curve, first_character, last)
 	sequence.append(_configure(tween))
 	if style == Style.COLOR_FLASH:
 		var returning := Spire.sequence()
 		for values in _saved_characters:
 			var index: int = values[&"index"]
-			returning.join(_configure(label.color_chars(index, index, values[&"color"], duration * 0.5, Spire.EASE_LINEAR)))
+			returning.join(_configure(label.do_color_chars(values[&"color"], duration * 0.5, Spire.EASE_LINEAR, index, index)))
 		sequence.append(returning)
 	return sequence

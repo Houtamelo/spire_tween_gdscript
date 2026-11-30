@@ -40,24 +40,24 @@ func _build(node: Node) -> SpireSequence:
 	var curve := _delay_curve(float(last - first_character) if style == Style.TYPEWRITER else 1.0)
 	var sequence := Spire.sequence()
 	_initialize(label, &"alpha", 1.0 if exiting else 0.0)
-	var fade := _configure(label.fade_chars(first_character, last, 0.0 if exiting else 1.0, duration, curve))
+	var fade := _configure(label.do_fade_chars(0.0 if exiting else 1.0, duration, curve, first_character, last))
 	if style == Style.TYPEWRITER:
 		fade.set_ease_func(Easing.typewriter)
 	sequence.append(fade)
 	match style:
 		Style.SLIDE:
 			_initialize(label, &"offset", Vector2.ZERO if exiting else offset)
-			sequence.join(_configure(label.offset_chars(first_character, last, offset if exiting else Vector2.ZERO, duration, curve)))
+			sequence.join(_configure(label.do_offset_chars(offset if exiting else Vector2.ZERO, duration, curve, first_character, last)))
 		Style.POP, Style.BOUNCE:
 			_initialize(label, &"scale", Vector2.ONE if exiting else Vector2.ZERO)
-			var tween := label.scale_chars(first_character, last, Vector2.ZERO if exiting else Vector2.ONE, duration, curve)
+			var tween := label.do_scale_chars(Vector2.ZERO if exiting else Vector2.ONE, duration, curve, first_character, last)
 			var selected_ease := Spire.EASE_IN_POP if exiting else Spire.EASE_OUT_POP
 			if style == Style.BOUNCE: selected_ease = Spire.EASE_IN_BOUNCE if exiting else Spire.EASE_OUT_BOUNCE
 			sequence.join(tween.set_ease(selected_ease))
 		Style.FLIP:
 			_initialize(label, &"pivot", pivot)
 			_initialize(label, &"rotation", Vector3.ZERO if exiting else rotation)
-			sequence.join(_configure(label.rotate_chars(first_character, last, rotation if exiting else Vector3.ZERO, duration, curve)))
+			sequence.join(_configure(label.do_rotate_chars(rotation if exiting else Vector3.ZERO, duration, curve, first_character, last)))
 		Style.SCATTER:
 			_initialize(label, &"pivot", pivot)
 			var random := RandomNumberGenerator.new()
@@ -69,6 +69,6 @@ func _build(node: Node) -> SpireSequence:
 				label.set_char_rotation(index, Vector3.ZERO if exiting else twist)
 				var x := float(index - first_character) / maxf(1.0, last - first_character)
 				var delay_seconds := curve.sample(x) * duration
-				sequence.join(_configure(label.offset_chars(index, index, displacement if exiting else Vector2.ZERO, duration, Spire.EASE_LINEAR)).set_delay(delay_seconds))
-				sequence.join(_configure(label.rotate_chars(index, index, twist if exiting else Vector3.ZERO, duration, Spire.EASE_LINEAR)).set_delay(delay_seconds))
+				sequence.join(_configure(label.do_offset_chars(displacement if exiting else Vector2.ZERO, duration, Spire.EASE_LINEAR, index, index)).set_delay(delay_seconds))
+				sequence.join(_configure(label.do_rotate_chars(twist if exiting else Vector3.ZERO, duration, Spire.EASE_LINEAR, index, index)).set_delay(delay_seconds))
 	return sequence

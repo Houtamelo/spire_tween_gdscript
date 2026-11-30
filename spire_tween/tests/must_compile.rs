@@ -7,15 +7,18 @@ use godot::prelude::*;
 use spire_tween::prelude::gdscript::SpireSequence;
 use spire_tween::prelude::*;
 
-fn rich_text_label_api(label: Gd<SpireRichTextLabel>) {
+fn rich_text_label_api(mut label: Gd<SpireRichTextLabel>) {
     let _: Gd<godot::classes::RichTextLabel> = label.clone().upcast();
-    let _: SpireTween<CharTweenData> = label.do_offset_char(0, Vector2::ONE, 0.5);
-    let _: SpireTween<CharTweenData> = label.bind().do_offset_char(0, Vector2::ONE, 0.5);
-    let _: SpireTween<CharTweenData> = label.do_offset_chars(0, -1, Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear));
-    let _: SpireTween<CharTweenData> =
+    let _: Gd<SpireCharTween> = label.do_offset_chars(Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear), 0, 0, false);
+    let _: Gd<SpireCharTween> =
         label
-            .bind()
-            .do_offset_chars(0, -1, Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear));
+            .bind_mut()
+            .do_offset_chars(Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear), 0, 0, false);
+    let _: Gd<SpireCharTween> = label.do_offset_chars(Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear), 0, -1, false);
+    let _: Gd<SpireCharTween> =
+        label
+            .bind_mut()
+            .do_offset_chars(Vector2::ONE, 0.5, EaseKind::Basic(Ease::Linear), 0, -1, false);
     let _: Vector2 = SpireRichTextLabel::get_char_offset(label.clone(), 0);
 }
 

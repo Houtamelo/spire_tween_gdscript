@@ -3,7 +3,6 @@
 mod char_tween;
 mod gd;
 pub mod presets;
-mod ranges_gd;
 mod render;
 #[cfg(feature = "integration-tests")]
 mod testing;

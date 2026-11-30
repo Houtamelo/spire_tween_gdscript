@@ -791,6 +791,17 @@ impl ToGodot for EaseKind {
     }
 }
 
+// SAFETY: Only Basic values may enter godot-rust's shared default-argument
+// storage. They convert to independent integer Variants. The runtime guard
+// rejects resource/callable/custom defaults before they can be stored; explicit
+// arguments never pass through this transformation and retain all variants.
+unsafe impl godot::meta::GodotImmutable for EaseKind {
+    fn into_runtime_immutable(self) -> Self {
+        assert!(matches!(self, Self::Basic(_)), "EaseKind default arguments must use EaseKind::Basic");
+        self
+    }
+}
+
 impl Default for EaseKind {
     fn default() -> Self { Self::Basic(Default::default()) }
 }

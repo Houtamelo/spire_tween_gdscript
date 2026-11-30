@@ -33,16 +33,106 @@ func _delay_curve(from: float, to: float) -> Curve:
 	curve.add_point(Vector2(1, to), to - from, 0)
 	return curve
 
+func test_character_constructor_defaults_and_names() -> bool:
+	var n := _label("ABC")
+	var constructors := [
+		["do_offset_chars", Vector2.ONE, "offset_char", "offset_chars", 4],
+		["do_scale_chars", Vector2(2, 2), "scale_char", "scale_chars", 4],
+		["do_color_chars", Color.RED, "color_char", "color_chars", 4],
+		["do_fade_chars", 0.0, "fade_char", "fade_chars", 4],
+		["do_rotate_chars", Vector3.ONE, "rotate_char", "rotate_chars", 5],
+		["do_punch_chars_offset", Vector2.ONE, "punch_char_offset", "punch_chars_offset", 6],
+		["do_punch_chars_rotation", Vector3.ONE, "punch_char_rotation", "punch_chars_rotation", 6],
+		["do_punch_chars_scale", Vector2.ONE, "punch_char_scale", "punch_chars_scale", 6],
+		["do_shake_chars_offset", Vector2.ONE, "shake_char_offset", "shake_chars_offset", 8],
+		["do_shake_chars_rotation", Vector3.ONE, "shake_char_rotation", "shake_chars_rotation", 8],
+		["do_shake_chars_scale", Vector2.ONE, "shake_char_scale", "shake_chars_scale", 8],
+	]
+	for item in constructors:
+		assert_true(n.has_method(item[0]))
+		assert_true(not n.has_method(item[2]))
+		assert_true(not n.has_method(item[3]))
+		assert_true(not n.has_method("do_" + item[2]))
+		assert_true(not n.has_method("tween_" + item[3]))
+		for method in n.get_method_list():
+			if method.name != item[0]: continue
+			assert_eq(method.default_args.size(), item[4])
+			assert_eq(typeof(method.default_args[0]), TYPE_INT)
+			assert_eq(method.default_args[0], Spire.EASE_DEFAULT)
+			assert_eq(method.default_args[1], 0)
+			assert_eq(method.default_args[2], -1)
+			var last: int = method.default_args.size() - 1
+			assert_eq(method.default_args[last], item[4] >= 6)
+		var tween: SpireCharTween = n.callv(item[0], [item[1], 1.0])
+		assert_true(Spire.is_registered(tween))
+		_near(tween.get_character_duration(), 1.0)
+		tween.stop()
+	# Omitted delay curves follow the current global Ease, sampled at construction.
+	var original := SpireGlobalSettings.get_default_ease()
+	SpireGlobalSettings.set_default_ease(Spire.EASE_OUT_QUAD)
+	var defaulted := _manual(n.do_offset_chars(Vector2(8, 0), 1.0))
+	SpireGlobalSettings.set_default_ease(Spire.EASE_IN_QUAD)
+	defaulted.custom_step(1.0)
+	_v2(n.get_char_offset(0), Vector2(8, 0))
+	_v2(n.get_char_offset(1), Vector2(2, 0))
+	_v2(n.get_char_offset(2), Vector2.ZERO)
+	SpireGlobalSettings.set_default_ease(original)
+	defaulted.stop()
+	n.reset()
+	var single := _manual(n.do_offset_chars(Vector2(8, 0), 1.0, Spire.EASE_LINEAR, 1, 1))
+	single.force_complete()
+	_v2(n.get_char_offset(0), Vector2.ZERO)
+	_v2(n.get_char_offset(1), Vector2(8, 0))
+	_v2(n.get_char_offset(2), Vector2.ZERO)
+	n.free()
+	return true
+
+func test_character_basic_blendable_channels() -> bool:
+	var n := _label("ABCDE")
+	for blendable in [false, true]:
+		n.reset()
+		var tweens := [
+			_manual(n.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 0, 0, blendable)),
+			_manual(n.do_scale_chars(Vector2(3, 3), 1, Spire.EASE_LINEAR, 1, 1, blendable)),
+			_manual(n.do_color_chars(Color(0.2, 0.4, 0.6, 1), 1, Spire.EASE_LINEAR, 2, 2, blendable)),
+			_manual(n.do_fade_chars(0, 1, Spire.EASE_LINEAR, 3, 3, blendable)),
+			_manual(n.do_rotate_chars(Vector3(0, 0, 1), 1, Spire.EASE_LINEAR, 4, 4, Spire.ROTATE_MODE_FAST, blendable)),
+		]
+		for t in tweens: t.custom_step(0.25)
+		n.set_char_offset(0, Vector2(20, 0))
+		n.set_char_scale(1, Vector2(5, 5))
+		n.set_char_color(2, Color(0.9, 0.8, 0.7, 1))
+		n.set_char_alpha(3, 0.6)
+		n.set_char_rotation(4, Vector3(0, 0, 2))
+		for t in tweens: t.custom_step(0.25)
+		_v2(n.get_char_offset(0), Vector2(22 if blendable else 4, 0))
+		_v2(n.get_char_scale(1), Vector2.ONE * (5.5 if blendable else 2))
+		var expected := Color(0.7, 0.65, 0.6, 1) if blendable else Color(0.6, 0.7, 0.8, 1)
+		assert_true(n.get_char_color(2).is_equal_approx(expected))
+		_near(n.get_char_alpha(3), 0.35 if blendable else 0.5)
+		_v3(n.get_char_rotation(4), Vector3(0, 0, 2.25 if blendable else 0.5))
+		n.refresh()
+		for t in tweens: t.custom_step(0.25)
+		_v2(n.get_char_offset(0), Vector2(6, 0))
+		for t in tweens: t.force_complete()
+		_v2(n.get_char_offset(0), Vector2(8, 0))
+		tweens[0].play()
+		tweens[0].custom_step(0.25)
+		_v2(n.get_char_offset(0), Vector2(10 if blendable else 2, 0))
+		tweens[0].stop()
+	n.free()
+	return true
+
 func test_character_ranges_basic_curves() -> bool:
 	var n := _label("ABC")
-	var t := _manual(n.offset_chars(0, -1, Vector2(10, 0), 1, Spire.EASE_LINEAR))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, Spire.EASE_LINEAR, 0, -1))
 	_near(t.get_duration(), 2)
 	t.custom_step(0.5)
 	_v2(n.get_char_offset(0), Vector2(5, 0))
 	_v2(n.get_char_offset(1), Vector2.ZERO)
 	t.stop()
 	n.reset()
-	var curved := _manual(n.offset_chars(0, -1, Vector2(10, 0), 1, Spire.EASE_OUT_QUAD))
+	var curved := _manual(n.do_offset_chars(Vector2(10, 0), 1, Spire.EASE_OUT_QUAD, 0, -1))
 	curved.custom_step(1)
 	_v2(n.get_char_offset(1), Vector2(2.5, 0))
 	_v2(n.get_char_offset(2), Vector2.ZERO)
@@ -50,7 +140,7 @@ func test_character_ranges_basic_curves() -> bool:
 	n.reset()
 	n.text = "ABCD"
 	n.refresh()
-	var invalid := _manual(n.offset_chars(0, -1, Vector2.ONE, 1, Spire.EASE_PUNCH))
+	var invalid := _manual(n.do_offset_chars(Vector2.ONE, 1, Spire.EASE_PUNCH, 0, -1))
 	assert_true(not invalid.custom_step(0.25))
 	_v2(n.get_char_offset(0), Vector2.ZERO)
 	n.free()
@@ -59,7 +149,7 @@ func test_character_ranges_basic_curves() -> bool:
 func test_character_ranges_duration_and_snapshot() -> bool:
 	var n := _label("ABC")
 	var curve := _delay_curve(0, 1)
-	var t := _manual(n.offset_chars(0, -1, Vector2(10, 0), 1, curve))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, curve, 0, -1))
 	_near(t.get_character_duration(), 1)
 	_near(t.get_duration(), 2)
 	var events: Array[String] = []
@@ -80,14 +170,14 @@ func test_character_ranges_duration_and_snapshot() -> bool:
 	assert_true(not t.custom_step(0.75))
 	assert_eq(events, ["loop", "stop", "finish"])
 	n.reset()
-	var next := _manual(n.offset_chars(0, -1, Vector2(10, 0), 1, curve))
+	var next := _manual(n.do_offset_chars(Vector2(10, 0), 1, curve, 0, -1))
 	_near(next.get_duration(), 1)
 	n.free()
 	return true
 
 func test_character_ranges_singleton_reverse_and_middle_delays() -> bool:
 	var n := _label("ABCDE")
-	var reverse := _manual(n.offset_chars(1, 3, Vector2(10, 0), 1, _delay_curve(1, 0)))
+	var reverse := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(1, 0), 1, 3))
 	reverse.custom_step(0.25)
 	_v2(n.get_char_offset(0), Vector2.ZERO)
 	_v2(n.get_char_offset(1), Vector2.ZERO)
@@ -96,7 +186,7 @@ func test_character_ranges_singleton_reverse_and_middle_delays() -> bool:
 	n.reset()
 	var middle := _delay_curve(0, 0)
 	middle.add_point(Vector2(0.5, 1))
-	var wave := _manual(n.offset_chars(1, 3, Vector2(10, 0), 2, middle))
+	var wave := _manual(n.do_offset_chars(Vector2(10, 0), 2, middle, 1, 3))
 	_near(wave.get_duration(), 4)
 	wave.custom_step(1)
 	_v2(n.get_char_offset(1), Vector2(5, 0))
@@ -104,7 +194,7 @@ func test_character_ranges_singleton_reverse_and_middle_delays() -> bool:
 	_v2(n.get_char_offset(3), Vector2(5, 0))
 	wave.stop()
 	n.reset()
-	var single := _manual(n.offset_chars(2, 2, Vector2(10, 0), 0.5, _delay_curve(2, 0)))
+	var single := _manual(n.do_offset_chars(Vector2(10, 0), 0.5, _delay_curve(2, 0), 2, 2))
 	_near(single.get_duration(), 1.5)
 	single.custom_step(0.75)
 	_v2(n.get_char_offset(2), Vector2.ZERO)
@@ -117,7 +207,7 @@ func test_character_ranges_singleton_reverse_and_middle_delays() -> bool:
 
 func test_character_ranges_local_easing_and_implicit_starts() -> bool:
 	var n := _label("AB")
-	var t := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, _delay_curve(0, 0.5)))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 0.5), 0, 1))
 	t.set_ease(Spire.EASE_OUT_QUAD)
 	t.custom_step(0.25)
 	_v2(n.get_char_offset(0), Vector2(4.375, 0))
@@ -130,7 +220,7 @@ func test_character_ranges_local_easing_and_implicit_starts() -> bool:
 
 func test_character_ranges_continuous_loops_and_collective_events() -> bool:
 	var n := _label("AB")
-	var t := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, _delay_curve(0, 0.5)))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 0.5), 0, 1))
 	t.set_loops(2)
 	_near(t.get_duration(), 2.5)
 	var loops: Array[int] = []
@@ -158,7 +248,7 @@ func test_character_ranges_yoyo_incremental_and_large_steps() -> bool:
 	var n := _label("AB")
 	for mode in [Spire.LOOP_MODE_YOYO, Spire.LOOP_MODE_INCREMENTAL]:
 		n.reset()
-		var t := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, _delay_curve(0, 0.5)))
+		var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 0.5), 0, 1))
 		t.set_loops(2, mode)
 		for _tick in 3: t.custom_step(0.5)
 		_v2(n.get_char_offset(0), Vector2(5 if mode == Spire.LOOP_MODE_YOYO else 15, 0))
@@ -167,7 +257,7 @@ func test_character_ranges_yoyo_incremental_and_large_steps() -> bool:
 		_v2(n.get_char_offset(1), Vector2(0 if mode == Spire.LOOP_MODE_YOYO else 20, 0))
 		assert_true(t.is_stopped())
 	n.reset()
-	var infinite := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, _delay_curve(0, 0.5)))
+	var infinite := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 0.5), 0, 1))
 	infinite.set_loops(-1)
 	assert_true(is_inf(infinite.get_duration()))
 	infinite.custom_step(8)
@@ -180,7 +270,7 @@ func test_character_ranges_yoyo_incremental_and_large_steps() -> bool:
 
 func test_character_ranges_lifecycle_and_scaled_sequence_excess() -> bool:
 	var n := _label("AB")
-	var t := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, _delay_curve(0, 0.5)))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 0.5), 0, 1))
 	t.custom_step(0.25)
 	t.pause()
 	t.custom_step(10)
@@ -199,7 +289,7 @@ func test_character_ranges_lifecycle_and_scaled_sequence_excess() -> bool:
 	add_child(sprite)
 	var sequence := Spire.sequence().set_process_mode(Spire.PROCESS_MODE_MANUAL)
 	sequence.set_default_children_ease(Spire.EASE_LINEAR)
-	var range := n.offset_chars(0, 1, Vector2(10, 0), 1, _delay_curve(0, 0.5))
+	var range := n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 0.5), 0, 1)
 	range.set_delay(0.25).set_speed_scale(2)
 	sequence.append(range)
 	sequence.append(Spire.do_property_float(sprite, ^"position:x", 8, 1))
@@ -214,21 +304,21 @@ func test_character_ranges_lifecycle_and_scaled_sequence_excess() -> bool:
 
 func test_character_ranges_force_completion_and_extended_loops() -> bool:
 	var n := _label("AB")
-	var t := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, Spire.EASE_LINEAR))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, Spire.EASE_LINEAR, 0, 1))
 	t.custom_step(1.25)
 	n.set_char_offset(0, Vector2(20, 0))
 	t.force_complete()
 	_v2(n.get_char_offset(0), Vector2(20, 0))
 	_v2(n.get_char_offset(1), Vector2(10, 0))
 	n.reset()
-	var infinite := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, Spire.EASE_LINEAR))
+	var infinite := _manual(n.do_offset_chars(Vector2(10, 0), 1, Spire.EASE_LINEAR, 0, 1))
 	infinite.set_loops(-1, Spire.LOOP_MODE_YOYO)
 	infinite.custom_step(1.25)
 	infinite.force_complete()
 	_v2(n.get_char_offset(0), Vector2.ZERO)
 	_v2(n.get_char_offset(1), Vector2(10, 0))
 	n.reset()
-	var extended := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1, Spire.EASE_LINEAR))
+	var extended := _manual(n.do_offset_chars(Vector2(10, 0), 1, Spire.EASE_LINEAR, 0, 1))
 	extended.custom_step(1.25)
 	extended.set_loops(2)
 	extended.custom_step(0.25)
@@ -250,7 +340,7 @@ func test_character_ranges_small_positive_durations() -> bool:
 	method.custom_step(0.5e-10)
 	assert_true(method.is_stopped())
 	var n := _label("AB")
-	var t := _manual(n.offset_chars(0, 1, Vector2(10, 0), 1.0e-10, _delay_curve(0, 0)))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1.0e-10, _delay_curve(0, 0), 0, 1))
 	t.custom_step(0.5e-10)
 	for index in 2: _v2(n.get_char_offset(index), Vector2(5, 0))
 	t.custom_step(0.5e-10)
@@ -264,7 +354,7 @@ func test_character_ranges_callable_delay_curve() -> bool:
 	var delays := func(x: float) -> float:
 		samples.append(x)
 		return x * 0.5
-	var t := _manual(n.offset_chars(0, -1, Vector2(10, 0), 1, delays))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, delays, 0, -1))
 	assert_eq(samples, [0.0, 0.5, 1.0])
 	_near(t.get_duration(), 1.5)
 	t.custom_step(0.5)
@@ -278,7 +368,7 @@ func test_character_ranges_callable_delay_curve() -> bool:
 	for factor in [-0.1, NAN, INF]:
 		n = _label("AB")
 		var invalid := func(_x: float) -> float: return factor
-		t = _manual(n.offset_chars(0, -1, Vector2.ONE, 1, invalid))
+		t = _manual(n.do_offset_chars(Vector2.ONE, 1, invalid, 0, -1))
 		t.custom_step(0.1)
 		assert_true(t.is_stopped())
 		_v2(n.get_char_offset(0), Vector2.ZERO)
@@ -291,17 +381,17 @@ func test_character_ranges_invalid_samples_and_ranges() -> bool:
 	middle.min_value = -1
 	middle.add_point(Vector2(0.5, -0.5))
 	for curve in [_delay_curve(-0.5, -0.5), middle]:
-		var t := _manual(n.offset_chars(0, 2, Vector2.ONE, 1, curve))
+		var t := _manual(n.do_offset_chars(Vector2.ONE, 1, curve, 0, 2))
 		var finished: Array[bool] = []
 		t.finished.connect(func(): finished.append(true))
 		assert_true(not t.custom_step(0.25))
 		assert_eq(finished, [])
 		_v2(n.get_char_offset(0), Vector2.ZERO)
 	var overflow := _delay_curve(2, 2)
-	var huge := _manual(n.offset_chars(0, 2, Vector2.ONE, 1.0e308, overflow))
+	var huge := _manual(n.do_offset_chars(Vector2.ONE, 1.0e308, overflow, 0, 2))
 	assert_true(not huge.custom_step(0.25))
 	for bounds in [Vector2i(2, 1), Vector2i(-2, 1), Vector2i(0, 9)]:
-		var t := _manual(n.offset_chars(bounds.x, bounds.y, Vector2.ONE, 1, _delay_curve(0, 0)))
+		var t := _manual(n.do_offset_chars(Vector2.ONE, 1, _delay_curve(0, 0), bounds.x, bounds.y))
 		assert_true(not t.custom_step(0.25))
 		_v2(n.get_char_offset(0), Vector2.ZERO)
 	n.free()
@@ -309,7 +399,7 @@ func test_character_ranges_invalid_samples_and_ranges() -> bool:
 
 func test_character_ranges_missing_indices_and_target_lifetime() -> bool:
 	var n := _label("ABC")
-	var t := _manual(n.offset_chars(0, 2, Vector2(10, 0), 1, _delay_curve(0, 1)))
+	var t := _manual(n.do_offset_chars(Vector2(10, 0), 1, _delay_curve(0, 1), 0, 2))
 	t.custom_step(0.25)
 	n.text = "A"
 	n.refresh()
@@ -320,7 +410,7 @@ func test_character_ranges_missing_indices_and_target_lifetime() -> bool:
 	_v2(n.get_char_offset(2), Vector2(5, 0))
 	t.custom_step(0.5)
 	assert_true(t.is_stopped())
-	var freed := _manual(n.offset_chars(0, 2, Vector2.ONE, 1, _delay_curve(0, 0)))
+	var freed := _manual(n.do_offset_chars(Vector2.ONE, 1, _delay_curve(0, 0), 0, 2))
 	var events: Array[String] = []
 	freed.stopped.connect(func(): events.append("stop"))
 	freed.finished.connect(func(): events.append("finish"))
@@ -332,22 +422,22 @@ func test_character_ranges_missing_indices_and_target_lifetime() -> bool:
 func test_character_ranges_all_effects() -> bool:
 	var n := _label("AB")
 	var cases := [
-		["offset_chars", [Vector2(8, 5), 1, _delay_curve(0, 0)], "get_char_offset", Vector2.ZERO, Vector2(8, 5)],
-		["scale_chars", [Vector2(2, 3), 1, _delay_curve(0, 0)], "get_char_scale", Vector2.ONE, Vector2(2, 3)],
-		["color_chars", [Color(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_color", Color.WHITE, Color(0.2, 0.3, 0.4)],
-		["fade_chars", [0.2, 1, _delay_curve(0, 0)], "get_char_alpha", 1.0, 0.2],
-		["rotate_chars", [Vector3(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_rotation", Vector3.ZERO, Vector3(0.2, 0.3, 0.4)],
-		["punch_chars_offset", [Vector2(8, 5), 1, _delay_curve(0, 0)], "get_char_offset", Vector2.ZERO, Vector2.ZERO],
-		["punch_chars_scale", [Vector2(0.5, 0.4), 1, _delay_curve(0, 0)], "get_char_scale", Vector2.ONE, Vector2.ONE],
-		["punch_chars_rotation", [Vector3(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_rotation", Vector3.ZERO, Vector3.ZERO],
-		["shake_chars_offset", [1, Vector2(8, 5), _delay_curve(0, 0)], "get_char_offset", Vector2.ZERO, Vector2.ZERO],
-		["shake_chars_scale", [1, Vector2(0.5, 0.4), _delay_curve(0, 0)], "get_char_scale", Vector2.ONE, Vector2.ONE],
-		["shake_chars_rotation", [1, Vector3(0.2, 0.3, 0.4), _delay_curve(0, 0)], "get_char_rotation", Vector3.ZERO, Vector3.ZERO],
+		["do_offset_chars", [Vector2(8, 5), 1, _delay_curve(0, 0)], "get_char_offset", Vector2.ZERO, Vector2(8, 5)],
+		["do_scale_chars", [Vector2(2, 3), 1, _delay_curve(0, 0)], "get_char_scale", Vector2.ONE, Vector2(2, 3)],
+		["do_color_chars", [Color(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_color", Color.WHITE, Color(0.2, 0.3, 0.4)],
+		["do_fade_chars", [0.2, 1, _delay_curve(0, 0)], "get_char_alpha", 1.0, 0.2],
+		["do_rotate_chars", [Vector3(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_rotation", Vector3.ZERO, Vector3(0.2, 0.3, 0.4)],
+		["do_punch_chars_offset", [Vector2(8, 5), 1, _delay_curve(0, 0)], "get_char_offset", Vector2.ZERO, Vector2.ZERO],
+		["do_punch_chars_scale", [Vector2(0.5, 0.4), 1, _delay_curve(0, 0)], "get_char_scale", Vector2.ONE, Vector2.ONE],
+		["do_punch_chars_rotation", [Vector3(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_rotation", Vector3.ZERO, Vector3.ZERO],
+		["do_shake_chars_offset", [Vector2(8, 5), 1, _delay_curve(0, 0)], "get_char_offset", Vector2.ZERO, Vector2.ZERO],
+		["do_shake_chars_scale", [Vector2(0.5, 0.4), 1, _delay_curve(0, 0)], "get_char_scale", Vector2.ONE, Vector2.ONE],
+		["do_shake_chars_rotation", [Vector3(0.2, 0.3, 0.4), 1, _delay_curve(0, 0)], "get_char_rotation", Vector3.ZERO, Vector3.ZERO],
 	]
 	for item in cases:
 		n.reset()
-		var args: Array = [0, 1]
-		args.append_array(item[1])
+		var args: Array = item[1].duplicate()
+		args.append_array([0, 1])
 		var t := _manual(n.callv(item[0], args))
 		t.custom_step(0.173)
 		for index in 2: assert_true(n.call(item[2], index) != item[3], item[0] + " must animate every selected character")
@@ -365,7 +455,7 @@ func test_character_ranges_impulse_blending_and_reset() -> bool:
 	for blendable in [true, false]:
 		n.reset()
 		for index in 2: n.set_char_offset(index, Vector2(10, 0))
-		var t := _manual(n.punch_chars_offset(0, 1, Vector2(4, 0), 1, _delay_curve(0, 0), 4, 1, blendable))
+		var t := _manual(n.do_punch_chars_offset(Vector2(4, 0), 1, _delay_curve(0, 0), 0, 1, 4, 1, blendable))
 		t.custom_step(0.1)
 		for index in 2: _v2(n.get_char_offset(index), Vector2(14, 0))
 		n.set_char_offset(0, Vector2(19, 0))
@@ -376,7 +466,7 @@ func test_character_ranges_impulse_blending_and_reset() -> bool:
 		_v2(n.get_char_offset(0), Vector2(15 if blendable else 10, 0))
 		_v2(n.get_char_offset(1), Vector2(10, 0))
 		n.reset()
-		var reset := _manual(n.punch_chars_offset(0, 1, Vector2(4, 0), 1, _delay_curve(0, 0), 4, 1, blendable))
+		var reset := _manual(n.do_punch_chars_offset(Vector2(4, 0), 1, _delay_curve(0, 0), 0, 1, 4, 1, blendable))
 		reset.custom_step(0.1)
 		n.refresh()
 		reset.custom_step(0.2)
@@ -414,14 +504,14 @@ func test_characters_rotation() -> bool:
 	var angle := TAU * 2 + 0.8
 	for mode in [Spire.ROTATE_MODE_FAST, Spire.ROTATE_MODE_FAST_BEYOND_360]:
 		a.reset()
-		var t := _manual(a.rotate_char(0, Vector3(0, 0, angle), 1, mode))
+		var t := _manual(a.do_rotate_chars(Vector3(0, 0, angle), 1, Spire.EASE_LINEAR, 0, 0, mode))
 		t.custom_step(0.5)
 		_near(a.get_char_rotation(0).z, 0.4 if mode == Spire.ROTATE_MODE_FAST else angle / 2)
 	var from := Vector3(0.2, 0.3, 0.4)
 	var by := Vector3(0.3, -0.4, 0)
 	for mode in [Spire.ROTATE_MODE_WORLD_AXIS_ADD, Spire.ROTATE_MODE_LOCAL_AXIS_ADD]:
 		a.set_char_rotation(0, from)
-		var t := _manual(a.rotate_char(0, by, 1, mode))
+		var t := _manual(a.do_rotate_chars(by, 1, Spire.EASE_LINEAR, 0, 0, mode))
 		t.force_complete()
 		var expected := Quaternion.from_euler(by) * Quaternion.from_euler(from) if mode == Spire.ROTATE_MODE_WORLD_AXIS_ADD else Quaternion.from_euler(from) * Quaternion.from_euler(by)
 		assert_true(abs(Quaternion.from_euler(a.get_char_rotation(0)).dot(expected)) > 0.99999)
@@ -433,7 +523,7 @@ func test_characters_effect_refresh() -> bool:
 	var a := n
 	for blendable in [true, false]:
 		a.reset()
-		var t := _manual(a.punch_char_offset(0, Vector2(4, 0), 1, 4, 1, blendable))
+		var t := _manual(a.do_punch_chars_offset(Vector2(4, 0), 1, Spire.EASE_LINEAR, 0, 0, 4, 1, blendable))
 		t.custom_step(0.1)
 		_v2(a.get_char_offset(0), Vector2(4, 0))
 		n.text = "B" if blendable else "C"
@@ -450,7 +540,7 @@ func test_characters_effect_refresh() -> bool:
 func test_characters_automatic() -> bool:
 	var n := _label("A")
 	var a := n
-	var t := a.offset_char(0, Vector2(8, 0), 0.05)
+	var t := a.do_offset_chars(Vector2(8, 0), 0.05, Spire.EASE_LINEAR, 0, 0)
 	var events := [0, 0]
 	t.stopped.connect(func(): events[0] += 1)
 	t.finished.connect(func(): events[1] += 1)
@@ -505,7 +595,7 @@ func test_characters_label() -> bool:
 	assert_true(not a.is_valid_char(2))
 	var orphan := SpireRichTextLabel.new()
 	assert_eq(orphan.get_character_count(), 0)
-	var invalid := orphan.offset_char(0, Vector2.ONE, 1)
+	var invalid := orphan.do_offset_chars(Vector2.ONE, 1, Spire.EASE_LINEAR, 0, 0)
 	assert_eq(invalid.get_state(), Spire.STATE_PLAYING)
 	invalid.force_complete()
 	orphan.text = "A"
@@ -540,7 +630,7 @@ func test_characters_label() -> bool:
 
 func test_characters_process_mode_and_pause() -> bool:
 	var n := _label("A")
-	var tween := _manual(n.offset_char(0, Vector2(8, 0), 1))
+	var tween := _manual(n.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 0, 0))
 	tween.custom_step(0.25)
 	_v2(n.get_char_offset(0), Vector2(2, 0))
 	n.process_mode = Node.PROCESS_MODE_DISABLED
@@ -588,17 +678,17 @@ func test_characters_channels() -> bool:
 	var n := _label("ABC")
 	var a := n
 	a.set_char_offset(0, Vector2(2, 4))
-	var offset := _manual(a.offset_char(0, Vector2(10, 12), 1))
-	var scale := _manual(a.scale_char(1, Vector2(3, 5), 1))
+	var offset := _manual(a.do_offset_chars(Vector2(10, 12), 1, Spire.EASE_LINEAR, 0, 0))
+	var scale := _manual(a.do_scale_chars(Vector2(3, 5), 1, Spire.EASE_LINEAR, 1, 1))
 	a.set_char_color(2, Color(1, 0, 0, 0.8))
-	var color := _manual(a.color_char(2, Color(0, 0, 1, 0.4), 1))
+	var color := _manual(a.do_color_chars(Color(0, 0, 1, 0.4), 1, Spire.EASE_LINEAR, 2, 2))
 	for t in [offset, scale, color]:
 		t.custom_step(0.5)
 	_v2(a.get_char_offset(0), Vector2(6, 8))
 	_v2(a.get_char_scale(1), Vector2(2, 3))
 	_near(a.get_char_color(2).r, 0.5)
 	_near(a.get_char_alpha(2), 0.6)
-	var fade := _manual(a.fade_char(2, 0, 1))
+	var fade := _manual(a.do_fade_chars(0, 1, Spire.EASE_LINEAR, 2, 2))
 	fade.custom_step(0.5)
 	_near(a.get_char_alpha(2), 0.3)
 	_near(a.get_char_color(2).r, 0.5)
@@ -607,13 +697,13 @@ func test_characters_channels() -> bool:
 	_v2(a.get_char_offset(0), Vector2(10, 12))
 	_near(a.get_char_alpha(2), 0)
 	a.set_char_alpha(2, 1)
-	var overshoot := _manual(a.fade_char(2, 0, 1)).set_ease_func(_overshoot_ease)
+	var overshoot := _manual(a.do_fade_chars(0, 1, Spire.EASE_LINEAR, 2, 2)).set_ease_func(_overshoot_ease)
 	overshoot.custom_step(0.5)
 	assert_true(a.get_char_alpha(2) < 0, "Valid easing overshoot must not be treated as invalid input")
 	overshoot.force_complete()
 	_near(a.get_char_alpha(2), 0)
 	a.set_char_color(2, Color.WHITE)
-	overshoot = _manual(a.color_char(2, Color(0, 0, 1, 0), 1)).set_ease_func(_overshoot_ease)
+	overshoot = _manual(a.do_color_chars(Color(0, 0, 1, 0), 1, Spire.EASE_LINEAR, 2, 2)).set_ease_func(_overshoot_ease)
 	overshoot.custom_step(0.5)
 	assert_true(a.get_char_alpha(2) < 0)
 	overshoot.force_complete()
@@ -624,7 +714,7 @@ func test_characters_channels() -> bool:
 func test_characters_refresh() -> bool:
 	var n := _label("ABC")
 	var a := n
-	var t := _manual(a.offset_char(2, Vector2(8, 0), 1))
+	var t := _manual(a.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 2, 2))
 	t.custom_step(0.25)
 	_v2(a.get_char_offset(2), Vector2(2, 0))
 	n.text = "12345"
@@ -651,7 +741,7 @@ func test_characters_refresh() -> bool:
 	assert_eq(events, [1, 1, 1])
 	_v2(a.get_char_offset(2), Vector2(8, 0))
 	assert_eq(t.get_state(), Spire.STATE_STOPPED)
-	var invalid := _manual(a.offset_char(-1, Vector2.ONE, 1))
+	var invalid := _manual(a.do_offset_chars(Vector2.ONE, 1, Spire.EASE_LINEAR, -1, -1))
 	assert_eq(invalid.get_state(), Spire.STATE_PLAYING)
 	invalid.force_complete()
 	assert_eq(invalid.get_state(), Spire.STATE_STOPPED)
@@ -662,7 +752,7 @@ func test_characters_refresh() -> bool:
 func test_characters_lifecycle() -> bool:
 	var n := _label("AB")
 	var a := n
-	var t := _manual(a.offset_char(0, Vector2(8, 0), 1))
+	var t := _manual(a.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 0, 0))
 	t.custom_step(0.25)
 	t.pause()
 	t.custom_step(0.5)
@@ -686,7 +776,7 @@ func test_characters_lifecycle() -> bool:
 	assert_eq(events, [1, 0])
 	n = _label("A")
 	a = n
-	t = _manual(a.fade_char(0, 0, 1))
+	t = _manual(a.do_fade_chars(0, 1, Spire.EASE_LINEAR, 0, 0))
 	n.free()
 	assert_true(not t.custom_step(1))
 	assert_eq(t.get_state(), Spire.STATE_STOPPED)
@@ -697,7 +787,7 @@ func test_characters_loops_sequence() -> bool:
 	var a := n
 	for mode in [Spire.LOOP_MODE_RESTART, Spire.LOOP_MODE_YOYO, Spire.LOOP_MODE_INCREMENTAL]:
 		a.reset()
-		var t := _manual(a.offset_char(0, Vector2(8, 0), 1))
+		var t := _manual(a.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 0, 0))
 		t.set_loops(2, mode)
 		t.custom_step(1)
 		t.custom_step(0.25)
@@ -705,11 +795,11 @@ func test_characters_loops_sequence() -> bool:
 		_near(a.get_char_offset(0).x, x)
 		t.stop()
 	a.reset()
-	var child := _manual(a.offset_char(0, Vector2(8, 0), 1))
+	var child := _manual(a.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 0, 0))
 	child.set_speed_scale(2)
 	var sequence := Spire.sequence().set_process_mode(Spire.PROCESS_MODE_MANUAL)
 	sequence.set_default_children_ease(Spire.EASE_LINEAR)
-	sequence.append(child).append(a.offset_char(0, Vector2(16, 0), 1))
+	sequence.append(child).append(a.do_offset_chars(Vector2(16, 0), 1, Spire.EASE_LINEAR, 0, 0))
 	sequence.custom_step(0.75)
 	_near(a.get_char_offset(0).x, 10)
 	n.free()
@@ -719,9 +809,9 @@ func test_characters_effects() -> bool:
 	var n := _label("A")
 	var a := n
 	var effects := [
-		_manual(a.punch_char_offset(0, Vector2(4, 0), 1, 4, 1)),
-		_manual(a.punch_char_scale(0, Vector2(0, 2), 1, 4, 1)),
-		_manual(a.punch_char_rotation(0, Vector3(0.3, 0, 0), 1, 4, 1)),
+		_manual(a.do_punch_chars_offset(Vector2(4, 0), 1, Spire.EASE_LINEAR, 0, 0, 4, 1)),
+		_manual(a.do_punch_chars_scale(Vector2(0, 2), 1, Spire.EASE_LINEAR, 0, 0, 4, 1)),
+		_manual(a.do_punch_chars_rotation(Vector3(0.3, 0, 0), 1, Spire.EASE_LINEAR, 0, 0, 4, 1)),
 	]
 	for t in effects:
 		t.custom_step(0.1)
@@ -734,9 +824,9 @@ func test_characters_effects() -> bool:
 	_v2(a.get_char_scale(0), Vector2.ONE)
 	_v3(a.get_char_rotation(0), Vector3.ZERO)
 	effects = [
-		_manual(a.shake_char_offset(0, 1, Vector2(4, 0), 4, 0, false)),
-		_manual(a.shake_char_scale(0, 1, Vector2(0, 2), 4, 0, false, Spire.SHAKE_RANDOMNESS_MODE_HARMONIC)),
-		_manual(a.shake_char_rotation(0, 1, Vector3(0.3, 0, 0), 4, 0, false)),
+		_manual(a.do_shake_chars_offset(Vector2(4, 0), 1, Spire.EASE_LINEAR, 0, 0, 4, 0, false)),
+		_manual(a.do_shake_chars_scale(Vector2(0, 2), 1, Spire.EASE_LINEAR, 0, 0, 4, 0, false, Spire.SHAKE_RANDOMNESS_MODE_HARMONIC)),
+		_manual(a.do_shake_chars_rotation(Vector3(0.3, 0, 0), 1, Spire.EASE_LINEAR, 0, 0, 4, 0, false)),
 	]
 	for t in effects:
 		t.custom_step(0.125)
@@ -754,7 +844,7 @@ func test_characters_effects() -> bool:
 func test_characters_invalid() -> bool:
 	var n := _label("A")
 	var a := n
-	var t := _manual(a.offset_char(0, Vector2(NAN, 4), NAN))
+	var t := _manual(a.do_offset_chars(Vector2(NAN, 4), NAN, Spire.EASE_LINEAR, 0, 0))
 	_near(t.get_duration(), 1)
 	t.force_complete()
 	_v2(a.get_char_offset(0), Vector2(0, 4))
@@ -767,17 +857,17 @@ func test_characters_invalid() -> bool:
 	a.set_char_rotation(0, Vector3(NAN, 0, 0))
 	_v3(a.get_char_rotation(0), Vector3.ZERO)
 	for randomness in [-5.0, 250.0]:
-		t = _manual(a.shake_char_scale(0, 1, Vector2.ONE, 10, randomness))
+		t = _manual(a.do_shake_chars_scale(Vector2.ONE, 1, Spire.EASE_LINEAR, 0, 0, 10, randomness))
 		t.custom_step(0.5)
 		assert_true(a.get_char_scale(0).is_finite())
 		t.force_complete()
 		_v2(a.get_char_scale(0), Vector2.ONE)
-	t = _manual(a.shake_char_offset(0, 1, Vector2.ONE, 0, NAN, false))
+	t = _manual(a.do_shake_chars_offset(Vector2.ONE, 1, Spire.EASE_LINEAR, 0, 0, 0, NAN, false))
 	n.text = ""
 	n.refresh()
 	t.force_complete()
 	assert_eq(t.get_state(), Spire.STATE_STOPPED)
-	t = _manual(a.fade_char(-1, 0, 1))
+	t = _manual(a.do_fade_chars(0, 1, Spire.EASE_LINEAR, -1, -1))
 	assert_eq(t.get_state(), Spire.STATE_PLAYING)
 	t.force_complete()
 	n.free()
@@ -794,7 +884,7 @@ func test_characters_color_input_normalization() -> bool:
 		n.set_char_color(0, data[0])
 		assert_true(n.get_char_color(0).is_equal_approx(data[1]))
 		n.set_char_color(0, Color.BLACK)
-		var tween := _manual(n.color_char(0, data[0], 1))
+		var tween := _manual(n.do_color_chars(data[0], 1, Spire.EASE_LINEAR, 0, 0))
 		tween.force_complete()
 		assert_true(n.get_char_color(0).is_equal_approx(data[1]))
 	n.free()
@@ -803,11 +893,11 @@ func test_characters_color_input_normalization() -> bool:
 func test_characters_missing_indices_keep_playing() -> bool:
 	var n := _label("ABC")
 	var tweens := [
-		n.offset_char(2, Vector2(8, 0), 1), n.scale_char(2, Vector2(2, 2), 1),
-		n.color_char(2, Color.RED, 1), n.fade_char(2, 0.25, 1),
-		n.rotate_char(2, Vector3(0, 0, 1), 1),
-		n.punch_char_offset(2, Vector2.ONE, 1), n.punch_char_rotation(2, Vector3.ONE, 1), n.punch_char_scale(2, Vector2.ONE, 1),
-		n.shake_char_offset(2, 1, Vector2.ONE), n.shake_char_rotation(2, 1, Vector3.ONE), n.shake_char_scale(2, 1, Vector2.ONE),
+		n.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 2, 2), n.do_scale_chars(Vector2(2, 2), 1, Spire.EASE_LINEAR, 2, 2),
+		n.do_color_chars(Color.RED, 1, Spire.EASE_LINEAR, 2, 2), n.do_fade_chars(0.25, 1, Spire.EASE_LINEAR, 2, 2),
+		n.do_rotate_chars(Vector3(0, 0, 1), 1, Spire.EASE_LINEAR, 2, 2),
+		n.do_punch_chars_offset(Vector2.ONE, 1, Spire.EASE_LINEAR, 2, 2), n.do_punch_chars_rotation(Vector3.ONE, 1, Spire.EASE_LINEAR, 2, 2), n.do_punch_chars_scale(Vector2.ONE, 1, Spire.EASE_LINEAR, 2, 2),
+		n.do_shake_chars_offset(Vector2.ONE, 1, Spire.EASE_LINEAR, 2, 2), n.do_shake_chars_rotation(Vector3.ONE, 1, Spire.EASE_LINEAR, 2, 2), n.do_shake_chars_scale(Vector2.ONE, 1, Spire.EASE_LINEAR, 2, 2),
 	]
 	for tween: SpireCharTween in tweens:
 		_manual(tween)
@@ -843,7 +933,7 @@ func test_characters_explicit_refresh() -> bool:
 	_v2(n.get_char_offset(0), Vector2(3, 4))
 	assert_true(not n.is_valid_char(1))
 	n.set_char_offset(0, Vector2(7, 8))
-	var tween := _manual(n.offset_char(0, Vector2(12, 13), 1))
+	var tween := _manual(n.do_offset_chars(Vector2(12, 13), 1, Spire.EASE_LINEAR, 0, 0))
 	tween.force_complete()
 	_v2(n.get_char_offset(0), Vector2(12, 13))
 	assert_true(n.get_parsed_text() == "BCSENTINEL", "Setters and forced tween callbacks must not rebuild the stack")
@@ -870,7 +960,7 @@ func test_characters_render() -> bool:
 	# Baseline is captured by the real RichTextEffect callback, not a synthetic call.
 	assert_eq(a.get_char_color(0), Color.RED)
 	assert_eq(a.get_char_color(1), Color.WHITE)
-	var color := _manual(a.color_char(0, Color.BLUE, 1))
+	var color := _manual(a.do_color_chars(Color.BLUE, 1, Spire.EASE_LINEAR, 0, 0))
 	color.custom_step(0.5)
 	assert_eq(a.get_char_color(0), Color(0.5, 0, 0.5, 1))
 	color.stop()

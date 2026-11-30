@@ -233,7 +233,7 @@ func test_text_presets_code_last() -> bool:
 	var n := _label("[glow]A[/glow]", [_preset("glow", [red])])
 	await _draw_frames()
 	assert_eq(n.get_char_color(0), Color.RED)
-	var tween := n.color_char(0, Color.BLUE, 1).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(Spire.EASE_LINEAR)
+	var tween := n.do_color_chars(Color.BLUE, 1, Spire.EASE_LINEAR, 0, 0).set_process_mode(Spire.PROCESS_MODE_MANUAL).set_ease(Spire.EASE_LINEAR)
 	tween.custom_step(0.5)
 	await _draw_frames()
 	assert_true(n.get_char_color(0).is_equal_approx(Color(0.5, 0, 0.5, 1)))
@@ -297,7 +297,7 @@ func test_text_presets_label_lifetime() -> bool:
 		assert_eq(watched[index].get_signal_connection_list("changed").size(), connections[index] + 2)
 	# A retained tween must not retain the deleted label's preset subscriptions
 	# or affect another label sharing resources.
-	var tween := a.offset_char(0, Vector2(8, 0), 1).set_process_mode(Spire.PROCESS_MODE_MANUAL)
+	var tween := a.do_offset_chars(Vector2(8, 0), 1, Spire.EASE_LINEAR, 0, 0).set_process_mode(Spire.PROCESS_MODE_MANUAL)
 	tween.custom_step(0.25)
 	a.free()
 	for index in watched.size():
