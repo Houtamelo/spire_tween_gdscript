@@ -1,9 +1,17 @@
 # Changelog
 
-## 2.0.0 — Unreleased
+## 2.0.1 — 2026-12-03 (Rust crate)
 
-The next release uses version **2.0.0** for the Rust crate, Godot addon archives,
-and storefront. Changes below are relative to the published Rust crate **1.4.0**.
+- Simplified the crates.io README with installation instructions, focused Rust
+  examples, and links to the full documentation.
+- Added all five animation showcase GIFs to the README, covering text, cards,
+  slime, a 3D crystal, and UI controls.
+
+## 2.0.0 — 2026-12-02 (Rust crate)
+
+The Rust crate release uses version **2.0.0**. Godot addon archives and the
+storefront use the same version and remain in preparation. Changes below are
+relative to Rust crate **1.4.0**.
 
 ### Added
 
@@ -21,6 +29,11 @@ and storefront. Changes below are relative to the published Rust crate **1.4.0**
   start-delay curves, normal tween lifecycle signals, and sequence composition.
   `duration` is the duration of each character's animation per leg; the range
   finishes after every selected character completes its delays and requested legs.
+- Explicit character starting values through `SpireCharTween.from(Variant)` and
+  native `set_begin_value(Variant)`. The first active update after the outer delay
+  initializes waiting characters before their individual delays; configuration
+  does not write immediately. Invalid values and blendable tweens retain their
+  previous behavior.
 - Reusable BBCode loops through `SpireRichTextEffectPreset` and `SpireTextEffect`
   resources, with independent timing, easing, and loop settings per effect.
   Presets render before code-authored character effects, so code applies last.
@@ -36,6 +49,10 @@ and storefront. Changes below are relative to the published Rust crate **1.4.0**
 
 ### Changed and migration from 1.4.0
 
+- Character constructors share the `do_*_chars` API in Rust and GDScript and
+  return registered `SpireCharTween` handles. Select one character with equal
+  start/end indices. Rust supplies every argument; GDScript defaults the delay
+  curve, range, and effect options after the target/strength and duration.
 - Native tween ownership uses `TweenPtr<T>` and `WeakTweenPtr<T>`, where `T` is
   the tween data. Replace explicit `RcPtr<SpireTween<T>>` and
   `WeakPtr<SpireTween<T>>` annotations with those types. Existing tween pointer
