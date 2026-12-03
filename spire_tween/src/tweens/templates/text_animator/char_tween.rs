@@ -39,6 +39,7 @@ struct CharacterPlayback {
     finished: bool,
     sample: Option<f64>,
     initial: Option<Initial>,
+    initial_applied: bool,
     previous_progress: f64,
     previous: Vector3,
     generated: bool,
@@ -58,6 +59,7 @@ impl CharacterPlayback {
             finished: false,
             sample: None,
             initial: None,
+            initial_applied: false,
             previous_progress: 0.0,
             previous: Vector3::ZERO,
             generated: false,
@@ -73,8 +75,31 @@ impl CharacterPlayback {
         self.started = false;
         self.finished = false;
         self.sample = None;
+        self.initial_applied = false;
         self.previous_progress = 0.0;
         self.generated = false;
+    }
+
+    fn initialize(&mut self, renderer: &mut SpireCharRenderer, effect: Effect, initial: Initial) {
+        if self.started
+            || self.finished
+            || self.initial_applied && self.epoch == renderer.epoch
+            || !renderer.is_valid_char(self.index)
+        {
+            return;
+        }
+        match (effect, initial) {
+            (_, Initial::Color(value)) => renderer.set_char_color(self.index, value),
+            (_, Initial::Alpha(value)) => renderer.set_char_alpha(self.index, value),
+            (Effect::Offset(..), Initial::Vector2(value)) => renderer.set_char_offset(self.index, value),
+            (Effect::Scale(..), Initial::Vector2(value)) => renderer.set_char_scale(self.index, value),
+            (_, Initial::Vector3(value)) => {
+                write_channel(renderer, self.index, effect.impulse_channel().unwrap_or(Channel::Rotation), value);
+            }
+            _ => unreachable!("explicit initial value matches its effect"),
+        }
+        self.initial_applied = true;
+        self.epoch = renderer.epoch;
     }
 
     fn apply(
@@ -381,6 +406,7 @@ impl SpireTween<CharTweenData> {
         self.t.explicit_initial = Some(initial);
         for character in &mut self.t.characters {
             character.initial = Some(initial);
+            character.initial_applied = false;
         }
     }
     pub fn get_owner(&self) -> &Gd<SpireRichTextLabel> { &self.t.target }
@@ -446,6 +472,13 @@ impl SpireTweener for SpireTween<CharTweenData> {
             NodesValidityResult::SomeNodesDead => return AdvanceTimeResult::ShouldDespawn,
         }
         let Some(step) = self.handle_time_step(delta_time) else { return AdvanceTimeResult::Playing };
+        if let Some(initial) = self.t.explicit_initial {
+            let mut renderer = self.t.target.bind().char_renderer.clone();
+            let mut renderer = renderer.bind_mut();
+            for character in &mut self.t.characters {
+                character.initialize(&mut renderer, self.t.effect, initial);
+            }
+        }
         // A previous update may have carried excess across a loop boundary.
         // Preserve it even when this update supplies zero new time.
         let mut shared_excess = f64::INFINITY;
@@ -530,7 +563,11 @@ define_base_gd_methods! { SpireCharTween, SpireTween<CharTweenData>, CharTweenDa
 impl SpireCharTween {
     /// Override the starting value for every selected character. Like property
     /// tween [method SpireProperty.from], this replaces first-update capture;
-    /// it does not write immediately or restart the tween. The value persists
+    /// it does not write immediately or restart the tween. On the first active
+    /// update after the tween's outer delay, all waiting characters receive this
+    /// value before their individual delays. Initialization runs once, and again
+    /// after replay, text refresh, or another from() call for waiting characters.
+    /// Paused/stopped tweens do not initialize. The value persists
     /// through loops, replay, and text refresh. Later calls replace the start
     /// value at the current playback position, including for delayed characters.
     /// Use Vector2 for offset/scale, Vector3 for rotation, Color for color, and

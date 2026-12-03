@@ -63,7 +63,7 @@ fn label(parent: &mut Node2D, text: &str, bbcode: bool) -> Gd<SpireRichTextLabel
 impl MiscTests {
     pub(super) fn test_characters_from_channels(&mut self) -> PinnedTestTask {
         let mut n = label(&mut self.base_mut(), "AB", false);
-        let delays = EaseKind::Callable(Callable::from_fn("simultaneous", |_| 0.0.to_variant()));
+        let delays = EaseKind::Callable(Callable::from_fn("delayed_characters", |_| 1.0.to_variant()));
         let cases = [
             (
                 n.do_offset_chars(Vector2::splat(10.0), 1.0, delays.clone(), 0, -1, false),
@@ -104,10 +104,19 @@ impl MiscTests {
         for (handle, getter, from, half, end) in cases {
             SpireRichTextLabel::reset(n.clone());
             let before = n.call(getter, &[0_i64.to_variant()]);
-            assert_eq!(SpireCharTween::from(handle.clone(), from), handle);
+            assert_eq!(SpireCharTween::from(handle.clone(), from.clone()), handle);
             value_near(n.call(getter, &[0_i64.to_variant()]), &before);
             let mut t = manual(handle);
-            step(&t, 0.5);
+            step(&t, 0.25);
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &from);
+            }
+            SpireRichTextLabel::refresh(n.clone());
+            step(&t, 0.125);
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &from);
+            }
+            step(&t, 1.125);
             for index in 0_i64..2 {
                 value_near(n.call(getter, &[index.to_variant()]), &half);
             }
@@ -183,9 +192,20 @@ impl MiscTests {
         ];
         for (handle, getter, from) in impulses {
             SpireRichTextLabel::reset(n.clone());
+            let before = n.call(getter, &[0_i64.to_variant()]);
             SpireCharTween::from(handle.clone(), from.clone());
             let mut t = manual(handle);
-            step(&t, 0.173);
+            value_near(n.call(getter, &[0_i64.to_variant()]), &before);
+            step(&t, 0.125);
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &from);
+            }
+            SpireRichTextLabel::refresh(n.clone());
+            step(&t, 0.125);
+            for index in 0_i64..2 {
+                value_near(n.call(getter, &[index.to_variant()]), &from);
+            }
+            step(&t, 0.923);
             assert_ne!(n.call(getter, &[0_i64.to_variant()]), from);
             // Explicit baselines survive rebuilding just like basic tween starts.
             SpireRichTextLabel::refresh(n.clone());
@@ -214,16 +234,31 @@ impl MiscTests {
                 .with_process_mode(ProcessMode::Manual)
                 .with_ease(EaseKind::Basic(Ease::Linear)),
         );
+        t.pause();
         step(&t, 0.5);
+        for index in 0..2 {
+            v2(SpireRichTextLabel::get_char_offset(n.clone(), index), Vector2::ZERO);
+        }
+        t.play();
+        step(&t, 0.125);
+        for index in 0..2 {
+            v2(SpireRichTextLabel::get_char_offset(n.clone(), index), Vector2::ZERO);
+        }
+        step(&t, 0.375);
         let _ = property.custom_step(0.5, false);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), sprite.get_position());
-        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::ZERO);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::splat(2.0));
         // A later from() replaces captured starts at the existing playback position.
         SpireCharTween::from(handle.clone(), Vector2::splat(4.0).to_variant());
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::splat(2.0));
         property.set_begin_value(Vector2::splat(4.0));
         step(&t, 0.25);
         let _ = property.custom_step(0.25, false);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), sprite.get_position());
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::splat(4.0));
+        SpireRichTextLabel::set_char_offset(n.clone(), 1, Vector2::splat(9.0));
+        step(&t, 0.125);
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::splat(9.0));
         t.force_complete();
         SpireRichTextLabel::reset(n.clone());
         t.set_loops(2, LoopMode::Yoyo);
@@ -236,6 +271,7 @@ impl MiscTests {
         SpireRichTextLabel::refresh(n.clone());
         step(&t, 0.75);
         v2(SpireRichTextLabel::get_char_offset(n.clone(), 0), Vector2::splat(7.0));
+        v2(SpireRichTextLabel::get_char_offset(n.clone(), 1), Vector2::splat(4.0));
         t.pause();
         SpireCharTween::from(handle, Vector2::splat(6.0).to_variant());
         assert!(t.is_paused());
@@ -311,6 +347,50 @@ impl MiscTests {
         let t = manual(handle);
         step(&t, 0.5);
         near(SpireRichTextLabel::get_char_alpha(n.clone(), 0), 0.5);
+        n.set_text("ABCD");
+        SpireRichTextLabel::refresh(n.clone());
+        let waiting = EaseKind::Callable(Callable::from_fn("delayed_selection", |_| 1.0.to_variant()));
+        SpireRichTextLabel::set_char_alpha(n.clone(), 1, 0.6);
+        let handle = n.do_fade_chars(1.0, 1.0, waiting.clone(), 1, 2, false);
+        SpireCharTween::from(handle.clone(), Resource::new_gd().to_variant());
+        let mut implicit = manual(handle);
+        step(&implicit, 0.125);
+        near(SpireRichTextLabel::get_char_alpha(n.clone(), 1), 0.6);
+        implicit.stop();
+        let handle = n.do_fade_chars(1.0, 1.0, waiting.clone(), 1, 2, true);
+        SpireCharTween::from(handle.clone(), 0.0_f64.to_variant());
+        let mut blendable = manual(handle);
+        step(&blendable, 0.125);
+        near(SpireRichTextLabel::get_char_alpha(n.clone(), 1), 0.6);
+        blendable.stop();
+        let handle = n.do_fade_chars(1.0, 1.0, waiting, 1, 2, false);
+        SpireCharTween::from(handle.clone(), 0.0_f64.to_variant());
+        let mut selected = manual(handle);
+        selected.stop();
+        step(&selected, 0.125);
+        near(SpireRichTextLabel::get_char_alpha(n.clone(), 1), 0.6);
+        selected.play();
+        step(&selected, 0.125);
+        for index in [0, 3] {
+            near(SpireRichTextLabel::get_char_alpha(n.clone(), index), 1.0);
+        }
+        for index in [1, 2] {
+            near(SpireRichTextLabel::get_char_alpha(n.clone(), index), 0.0);
+        }
+        n.set_text("A");
+        SpireRichTextLabel::refresh(n.clone());
+        step(&selected, 0.125);
+        near(SpireRichTextLabel::get_char_alpha(n.clone(), 0), 1.0);
+        n.set_text("ABCD");
+        SpireRichTextLabel::refresh(n.clone());
+        step(&selected, 0.125);
+        for index in [0, 3] {
+            near(SpireRichTextLabel::get_char_alpha(n.clone(), index), 1.0);
+        }
+        for index in [1, 2] {
+            near(SpireRichTextLabel::get_char_alpha(n.clone(), index), 0.0);
+        }
+        selected.force_complete();
         n.free();
         assert!(matches!(t.custom_step(0.1, false), TweenStepResult::Stepped(AdvanceTimeResult::ShouldDespawn)));
         Box::pin(async {})

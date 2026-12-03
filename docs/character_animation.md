@@ -245,9 +245,18 @@ label.do_fade_chars(1.0, 0.4).from(0.0)
 ```
 
 `from()` returns the same handle and does not write immediately, restart time,
-or change the playing/paused/stopped state. The explicit start survives loops,
-replay and text refresh. Calling it again replaces the start at the current
-playback position, including for characters whose delay has not elapsed.
+or change the playing/paused/stopped state. On the first active update after the
+tween's outer delay, it initializes every selected character before their
+individual start delays. For example, `do_fade_chars(1.0, 0.4).from(0.0)` hides
+all selected letters on that update, then reveals them on their own timelines.
+No separate initialization loop is needed.
+
+Initialization runs once, so later writes to waiting characters are preserved.
+Replay and text refresh initialize waiting characters again. Calling `from()`
+again replaces the start at the current playback position; waiting characters
+receive the replacement on the next active update. Paused or stopped tweens and
+tweens still inside their outer delay do not initialize. The explicit start
+continues to survive animation loops without restarting the character delays.
 
 Its Variant must match the channel: `Vector2` for offset/scale, `Vector3` for
 rotation, `Color` for color, or a number for fade. Absolute punch/shake use the
